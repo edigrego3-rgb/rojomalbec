@@ -9,7 +9,7 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
-from modules.data_manager import load_catalog_data, guardar_visibilidad
+from modules.data_manager import load_catalog_data, guardar_visibilidad, registrar_pedido_b2b
 from modules.utils import redondear_precio, extraer_descripcion, generar_mensaje_whatsapp
 
 st.set_page_config(
@@ -206,14 +206,17 @@ if total_items > 0:
                     if not cliente_nombre or not cliente_tel or not cliente_dir:
                         st.error("Completá nombre, teléfono y dirección.")
                     else:
+                        registrar_pedido_b2b(cliente_nombre, cliente_tel, cliente_dir, items_carrito, total_costo)
                         datos_cli = {"nombre": cliente_nombre, "direccion": cliente_dir, "telefono": cliente_tel}
                         link = generar_mensaje_whatsapp(items_carrito, total_costo, "5493544308380", datos_cli)
-                        st.markdown(f"<a href='{link}' target='_blank' style='display:block; text-align:center; background-color:#25D366; color:white; padding:8px; border-radius:5px; text-decoration:none;'>👉 Abrir WhatsApp</a>", unsafe_allow_html=True)
+                        st.success("✅ Pedido registrado en sistema. Tocá el botón verde abajo para enviar el WhatsApp:")
+                        st.markdown(f"<a href='{link}' target='_blank' style='display:block; text-align:center; background-color:#25D366; color:white; padding:10px; border-radius:6px; text-decoration:none; font-weight:bold;'>👉 Abrir WhatsApp y Enviar Pedido</a>", unsafe_allow_html=True)
             with col_mail:
                 if st.button("✉️ Pedir por Email", use_container_width=True):
                     if not cliente_nombre or not cliente_tel or not cliente_dir:
                         st.error("Completá nombre, teléfono y dirección.")
                     else:
+                        registrar_pedido_b2b(cliente_nombre, cliente_tel, cliente_dir, items_carrito, total_costo)
                         pedido_detalle = ""
                         for i in items_carrito:
                             pedido_detalle += f"- {i['cantidad']} unid. | {i['nombre']} | $ {i['precio']} c/u\n"

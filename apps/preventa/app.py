@@ -24,7 +24,7 @@ st.set_page_config(
 
 
 # --- SEGURIDAD: PANTALLA DE LOGIN ---
-from modules.data_manager import load_catalog_data, guardar_visibilidad, get_vendedores_auth, get_estadisticas_vendedor
+from modules.data_manager import load_catalog_data, guardar_visibilidad, get_vendedores_auth, get_estadisticas_vendedor, registrar_pedido_preventa
 import time
 
 if "autenticado" not in st.session_state:
@@ -398,9 +398,11 @@ if total_items > 0:
                 if not cliente_final:
                     st.error("Ingresá el cliente.")
                 else:
+                    registrar_pedido_preventa(st.session_state.vendedor_nombre, cliente_final, direccion, items_carrito, total_costo, total_venta)
                     d_v = {"nombre_vendedor": st.session_state.vendedor_nombre, "cliente_final": cliente_final, "direccion": direccion}
                     link = generar_mensaje_whatsapp(items_carrito, total_costo, total_venta, "5493544308380", d_v)
-                    st.markdown(f"<a href='{link}' target='_blank' style='display:block; text-align:center; background-color:#25D366; color:white; padding:8px; border-radius:5px; text-decoration:none;'>📲 Enviar</a>", unsafe_allow_html=True)
+                    st.success("✅ Pedido registrado en el ERP. Tocá abajo para abrir WhatsApp:")
+                    st.markdown(f"<a href='{link}' target='_blank' style='display:block; text-align:center; background-color:#25D366; color:white; padding:8px; border-radius:5px; text-decoration:none; font-weight:bold;'>📲 Enviar por WhatsApp</a>", unsafe_allow_html=True)
         with c_mail:
             if st.button("📧 Email", use_container_width=True):
                 if not cliente_final:
@@ -408,6 +410,7 @@ if total_items > 0:
                 else:
                     import json
                     import urllib.request
+                    registrar_pedido_preventa(st.session_state.vendedor_nombre, cliente_final, direccion, items_carrito, total_costo, total_venta)
                     
                     pedido_detalle = ""
                     for i in items_carrito:

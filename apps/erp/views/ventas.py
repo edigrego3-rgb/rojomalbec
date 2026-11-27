@@ -199,6 +199,246 @@ def _generar_remito_pdf_bytes(rem_id, cliente, fecha_corta, forma_pago, items_re
     pdf_output = pdf.output()
     return bytes(pdf_output) if not isinstance(pdf_output, bytes) else pdf_output
 
+def _norm_txt(s):
+    import unicodedata, re
+    if not s:
+        return ""
+    s = str(s).lower().replace("&", " y ").replace("ō", "o").replace("ô", "o").replace("ü", "u")
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+    s = re.sub(r"[^a-z0-9\s]", " ", s)
+    return " ".join(s.split())
+
+def _buscar_receta_por_texto(fragmento, df_r):
+    """Encuentra el producto oficial de la hoja recetas a partir de un nombre libre o abreviado de WhatsApp."""
+    if df_r.empty or not fragmento:
+        return None
+    frag = _norm_txt(fragmento)
+    # Quitar palabras de relleno habituales en chats de WhatsApp
+    stop_words = {"de", "del", "la", "el", "los", "las", "un", "una", "unidades", "unidad", "unid", "un", "envases", "envase", "frascos", "frasco", "latas", "lata", "x", "por", "mandame", "preparame", "quiero", "necesito", "hola", "edu", "eduardo", "porfa", "gracias"}
+    tokens_frag = [t for t in frag.split() if t not in stop_words and not t.isdigit()]
+    if not tokens_frag:
+        return None
+    frag_clean = " ".join(tokens_frag)
+
+    # Diccionario de alias rápidos frecuentes en WhatsApp
+    alias_map = [
+        ("malbec y te", "sal al malbec y te ahumado"),
+        ("te ahumado", "sal al malbec y te ahumado"),
+        ("lapsang", "sal al malbec y te ahumado"),
+        ("poulet", "sal marina poulet roti"),
+        ("tomate y puerro", "tomate y puerro"),
+        ("dip ranch", "dip ranch"),
+        ("ranch", "dip ranch"),
+        ("vadouvan", "vadouvan"),
+        ("barbacoa", "bbq"),
+        ("bbq", "bbq"),
+        ("limon y chile", "sal de limon y chile"),
+        ("rosas y romero", "sal de rosas y romero"),
+        ("hawaiana", "sal negra tipo hawaiana"),
+        ("sal negra", "sal negra tipo hawaiana"),
+        ("british", "sal british"),
+        ("esvanetian", "sal esvanetian"),
+        ("svanetian", "sal esvanetian"),
+        ("desierto", "sal del desierto"),
+        ("sal al malbec", "sal al malbec"),
+        ("sal malbec", "sal al malbec"),
+        ("ajo a las hierbas", "ajo a las hierbas gourmet"),
+        ("ajo y hierbas", "ajo a las hierbas gourmet"),
+        ("colombo", "curry colombo"),
+        ("nanami", "nanami togarashi"),
+        ("togarashi", "nanami togarashi"),
+        ("panch", "panch phoron"),
+        ("pesto", "pesto siciliano con pistacho"),
+        ("pistacho", "pesto siciliano con pistacho"),
+        ("zaatar", "za atar"),
+        ("sloppy", "sloopy joe"),
+        ("sloopy", "sloopy joe"),
+        ("pimienta negra", "pimienta negra de autor"),
+        ("pimienta roja", "pimienta roja y pimienta larga"),
+        ("pimienta verde", "pimienta verde de autor"),
+        ("rooibos", "rooibos ambar africano"),
+        ("karak", "te karak"),
+        ("pu erh", "te pu erh rojo malbec"),
+        ("puerh", "te pu erh rojo malbec"),
+        ("zoco", "te verde del zoco"),
+        ("espana profunda", "espana profunda"),
+        ("mole", "mole mexicano de autor"),
+        ("quatre", "quatre epice"),
+        ("gluhwein", "gluhwein"),
+        ("hot honey", "dry hot honey"),
+        ("dry hot", "dry hot honey"),
+    ]
+
+    target_norm = None
+    for k_alias, val_target in alias_map:
+        if k_alias in frag or k_alias in frag_clean:
+            target_norm = val_target
+            break
+
+    mejor_row = None
+    mejor_score = 0
+    for _, r in df_r.iterrows():
+        nom_r = str(r.get("Nombre", ""))
+        nom_norm = _norm_txt(nom_r)
+        if not nom_norm:
+            continue
+        if target_norm and (target_norm == nom_norm or target_norm in nom_norm):
+            return r
+        if frag_clean == nom_norm:
+            return r
+        # Puntaje por coincidencia de palabras
+        tokens_r = [t for t in nom_norm.split() if t not in stop_words]
+        if not tokens_r:
+            continue
+        coincidencias = sum(1 for t in tokens_frag if t in tokens_r or any(tr.startswith(t) for tr in tokens_r if len(t) >= 3))
+        if coincidencias > 0:
+            score = coincidencias / max(len(tokens_r), len(tokens_frag))
+            if frag_clean in nom_norm:
+                score += 0.5
+            if score > mejor_score and score >= 0.45:
+                mejor_score = score
+                mejor_row = r
+    return mejor_row
+
+def _parsear_texto_whatsapp(texto_raw, df_r):
+    """
+    Analiza un mensaje pegado desde WhatsApp (tanto formato B2B/Preventa con viñetas como texto libre de cliente)
+    y devuelve (items_detectados, fragmentos_no_reconocidos).
+    """
+    import re
+    if not texto_raw or not str(texto_raw).strip():
+        return [], []
+
+    lineas_Ignorar = ("nuevo pedido", "local:", "cuit:", "envio:", "envío:", "detalle del pedido", "total a abonar", "aguardamos", "vendedor:", "cliente:", "direccion:", "dirección:")
+    # Separar por saltos de línea, punto y coma, o comas cuando separan ítems
+    bloques = []
+    for linea in str(texto_raw).splitlines():
+        l_strip = linea.strip()
+        if not l_strip:
+            continue
+        l_low = l_strip.lower()
+        if any(ig in l_low for ig in lineas_Ignorar):
+            continue
+        # Si es una línea con formato B2B/Preventa: "▪️ 10x Sal al Malbec ($ 35,000)" o "- 5 unid. | BBQ | $ 4200"
+        m_b2b = re.search(r"(?:▪️|▪|-|\*|\•)?\s*(\d+)\s*(?:x|unid\.?|unidades|un\.?)\s*\|?\s*([^($|\n]+)", l_strip, re.IGNORECASE)
+        if m_b2b and ("$" in l_strip or "▪️" in l_strip or "|" in l_strip or l_strip.startswith("-")):
+            bloques.append((int(m_b2b.group(1)), m_b2b.group(2).strip()))
+            continue
+        # Si es texto libre en una línea (ej: "Hola Edu, mandame 10 sal al malbec, 5 bbq y 8 poulet roti")
+        sub_partes = re.split(r"[,;]+|\s+y\s+(?=\d)", l_strip)
+        for sp in sub_partes:
+            sp = sp.strip()
+            if not sp:
+                continue
+            # Caso 1: Cantidad antes del producto (incluso con saludo delante: "mandame 10 sal al malbec", "10x bbq")
+            m1 = re.search(r"(?:^|\s)(\d+)\s*(?:x|unid\.?|unidades|un\.?|envases|frascos|de)?\s+([a-zA-ZáéíóúñÁÉÍÓÚÑ].+)$", sp, re.IGNORECASE)
+            if m1:
+                bloques.append((int(m1.group(1)), m1.group(2).strip()))
+                continue
+            # Caso 2: Cantidad al final ("sal al malbec x 10", "bbq 5", "dip ranch x6")
+            m2 = re.match(r"^(.+?)\s*(?:x|-|:)?\s*(\d+)\s*(?:unid\.?|unidades|un\.?|envases|frascos)?$", sp, re.IGNORECASE)
+            if m2:
+                bloques.append((int(m2.group(2)), m2.group(1).strip()))
+                continue
+
+    detectados = []
+    no_reconocidos = []
+    for cant, texto_prod in bloques:
+        if cant <= 0:
+            continue
+        # Limpiar posibles precios residuales en el texto del producto
+        texto_prod_limpio = re.sub(r"\(\s*\$.*?\)|\$.*$", "", texto_prod).strip()
+        rec_row = _buscar_receta_por_texto(texto_prod_limpio, df_r)
+        if rec_row is not None:
+            detectados.append({
+                "nombre_receta": str(rec_row["Nombre"]),
+                "cantidad": int(cant),
+                "receta_row": rec_row
+            })
+        else:
+            no_reconocidos.append(f"{cant}x {texto_prod_limpio}")
+    return detectados, no_reconocidos
+
+def _armar_item_carrito_desde_producto(nombre_receta, cantidad_envases, df_lp, df_v, df_r, tipo_lista, vendedor_sel, precio_unit_override=None, precio_base_override=None):
+    """Construye un diccionario item_carrito seleccionando automáticamente el lote con stock disponible."""
+    nom_norm = " ".join(str(nombre_receta).lower().split())
+    rec_match = df_r[df_r["Nombre"].apply(lambda x: " ".join(str(x).lower().split())) == nom_norm]
+    if rec_match.empty:
+        rec_row = _buscar_receta_por_texto(nombre_receta, df_r)
+        if rec_row is None:
+            return None, f"No se encontró la receta '{nombre_receta}'"
+        nombre_oficial = str(rec_row["Nombre"])
+        nom_norm = " ".join(nombre_oficial.lower().split())
+    else:
+        rec_row = rec_match.iloc[0]
+        nombre_oficial = str(rec_row["Nombre"])
+
+    # Buscar lotes de este producto en df_lp
+    lotes_prod = df_lp[df_lp["Producto"].apply(lambda x: " ".join(str(x).lower().split())) == nom_norm].copy() if not df_lp.empty else pd.DataFrame()
+    if lotes_prod.empty:
+        return None, f"No hay ningún lote cargado para '{nombre_oficial}'"
+
+    # Calcular stock disponible de cada lote y elegir el que tenga stock > 0
+    mejor_lote_row = None
+    mejor_stock = -999999.0
+    for _, l_row in lotes_prod.iterrows():
+        l_cod = l_row["Lote_Produccion"]
+        kg_vend = df_v[df_v["Lote_Produccion"] == l_cod]["Cantidad_Vendida_KG"].sum() if not df_v.empty else 0.0
+        disp_kg = _parse_float(l_row.get("Kilos_Producidos", 0)) - float(kg_vend)
+        if disp_kg > mejor_stock:
+            mejor_stock = disp_kg
+            mejor_lote_row = l_row
+
+    lote_sel = str(mejor_lote_row["Lote_Produccion"])
+    costo_unitario_lote = _parse_float(mejor_lote_row.get("Costo_Unitario_KG", 0))
+    gramaje_envase = _parse_float(mejor_lote_row.get("Gramaje_Por_Envase", 0))
+    if gramaje_envase <= 0:
+        gramaje_envase = _parse_float(rec_row.get("Gramaje_Venta", rec_row.get("Base_g", 50.0)), 50.0)
+        if gramaje_envase <= 0:
+            gramaje_envase = 50.0
+
+    p_min = _parse_float(rec_row.get("Precio_Venta", 0))
+    p_may = _parse_float(rec_row.get("Precio_Mayorista", 0))
+    p_pvp_sug = _parse_float(rec_row.get("PVP_Sugerido", 0))
+    if p_pvp_sug <= 0:
+        p_pvp_sug = p_min
+
+    p_base_unit = p_min if tipo_lista == "Minorista" else p_may
+    if precio_base_override is not None and precio_base_override > 0:
+        p_base_unit = float(precio_base_override)
+    elif precio_unit_override is not None and precio_unit_override > 0 and vendedor_sel == "Rojo Malbec (Directo)":
+        p_base_unit = float(precio_unit_override)
+
+    p_cli_unit = float(precio_unit_override) if (precio_unit_override is not None and precio_unit_override > 0) else p_base_unit
+
+    v_env = int(max(cantidad_envases, 1))
+    v_cant_kg = (v_env * gramaje_envase) / 1000.0
+    v_p_kg_final = (p_base_unit * 1000.0 / gramaje_envase) if gramaje_envase > 0 else 0.0
+    subtotal_rm = v_cant_kg * v_p_kg_final
+    facturado_cli = p_cli_unit * v_env
+    comision_vend = max(0.0, facturado_cli - subtotal_rm) if vendedor_sel != "Rojo Malbec (Directo)" else 0.0
+
+    item_carrito = {
+        "Producto": nombre_oficial,
+        "Lote": lote_sel,
+        "Descripción": f"{v_env} envases de {gramaje_envase:g}g",
+        "Unidades": v_env,
+        "Cant_KG": float(v_cant_kg),
+        "Precio_Unit": float(p_cli_unit),
+        "PVP_Sugerido": float(p_pvp_sug),
+        "Precio_KG": float(v_p_kg_final),
+        "Subtotal": float(subtotal_rm),
+        "Costo_KG": float(costo_unitario_lote),
+        "Vendedor": vendedor_sel,
+        "Precio_Facturado_Cliente": float(facturado_cli),
+        "Comision_Vendedor": float(comision_vend),
+        "Estado_Comision": "Pagada" if vendedor_sel == "Rojo Malbec (Directo)" else "Pendiente"
+    }
+    aviso_stock = None
+    if v_cant_kg > mejor_stock:
+        aviso_stock = f"⚠️ '{nombre_oficial}' ({v_env} un. = {v_cant_kg:.3f} kg) supera el stock del lote {lote_sel} ({mejor_stock:.3f} kg disp.)."
+    return item_carrito, aviso_stock
+
 def render_ventas_tab():
     st.subheader("💰 Módulo de Ventas, Ganancias y Costo por Kilo")
     
@@ -396,6 +636,116 @@ def render_ventas_tab():
             vendedor_sel = col_c1.selectbox("Vendedor / Canal", vendedores_list, key="venta_vendedor_sel")
             cliente_sel = col_c2.selectbox("Seleccionar Cliente", clientes_list, key="venta_cliente_sel")
             forma_pago = col_c3.selectbox("Forma de Pago", formas_pago_list, key="venta_forma_pago_sel")
+
+            # --- PANEL: IMPORTAR PEDIDO DE WHATSAPP / B2B / PREVENTA ---
+            try:
+                df_ped_b2b = load_data("Pedidos_B2B")
+                pendientes_b2b = df_ped_b2b[df_ped_b2b["Estado"].astype(str).str.strip() == "Pendiente"] if not df_ped_b2b.empty and "Estado" in df_ped_b2b.columns else pd.DataFrame()
+            except Exception:
+                df_ped_b2b = pd.DataFrame()
+                pendientes_b2b = pd.DataFrame()
+
+            cant_pend_b2b = len(pendientes_b2b)
+            titulo_wa = f"📲 Importar Pedido de WhatsApp (3544308380) / B2B" + (f" — 🔴 {cant_pend_b2b} pendiente(s)" if cant_pend_b2b > 0 else "")
+            with st.expander(titulo_wa, expanded=(cant_pend_b2b > 0)):
+                tab_wa_texto, tab_wa_b2b = st.tabs([
+                    "💬 Pegar Mensaje de WhatsApp (Lector Inteligente)",
+                    f"📥 Pedidos desde Web B2B / Preventa ({cant_pend_b2b})"
+                ])
+
+                with tab_wa_texto:
+                    st.caption("Copiá el mensaje que te mandó el cliente por WhatsApp (escrito a mano o del catálogo) y pegalo acá. El sistema detecta cantidades, productos y lotes automáticamente.")
+                    col_wt1, col_wt2 = st.columns([3, 1])
+                    texto_wa_input = col_wt1.text_area(
+                        "Mensaje de WhatsApp",
+                        placeholder="Ejemplo:\n10 Sal al Malbec\n5 BBQ\n6 Dip Ranch\n8 Poulet Roti",
+                        height=110,
+                        key="wa_raw_text_input"
+                    )
+                    lista_wa_sel = col_wt2.radio("Lista a aplicar", ["Mayorista", "Minorista"], index=0, key="wa_lista_sel")
+                    reemplazar_cart = col_wt2.checkbox("Limpiar carrito actual antes de cargar", value=False, key="wa_clear_before")
+
+                    if st.button("🛒 RECONOCER Y CARGAR AL CARRITO", type="primary", use_container_width=True, key="btn_parse_wa"):
+                        detectados, no_reconocidos = _parsear_texto_whatsapp(texto_wa_input, df_r)
+                        if not detectados:
+                            st.error("No se detectaron productos con cantidad. Escribí por ejemplo: '10 Sal al Malbec, 5 BBQ'.")
+                        else:
+                            if reemplazar_cart:
+                                st.session_state["carrito"] = []
+                            st.session_state["tipo_lista_v6"] = lista_wa_sel
+                            agregados_ok = 0
+                            avisos_lote = []
+                            for d_it in detectados:
+                                item_c, aviso = _armar_item_carrito_desde_producto(
+                                    d_it["nombre_receta"], d_it["cantidad"],
+                                    df_lp, df_v, df_r, lista_wa_sel, vendedor_sel
+                                )
+                                if item_c is not None:
+                                    st.session_state["carrito"].append(item_c)
+                                    agregados_ok += 1
+                                if aviso:
+                                    avisos_lote.append(aviso)
+                            _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, lista_wa_sel)
+                            st.session_state["_wa_feedback"] = {
+                                "ok": f"✅ Se cargaron **{agregados_ok} producto(s)** al carrito ({lista_wa_sel}).",
+                                "no_rec": no_reconocidos,
+                                "avisos": avisos_lote
+                            }
+                            st.rerun()
+
+                    if st.session_state.get("_wa_feedback"):
+                        fb = st.session_state.pop("_wa_feedback")
+                        st.success(fb["ok"])
+                        if fb.get("no_rec"):
+                            st.warning("⚠️ No se reconocieron estos fragmentos: " + ", ".join(fb["no_rec"]))
+                        for av in fb.get("avisos", []):
+                            st.warning(av)
+
+                with tab_wa_b2b:
+                    if pendientes_b2b.empty:
+                        st.info("No hay pedidos pendientes enviados desde los portales B2B o Preventa en este momento.")
+                    else:
+                        for idx_b2b, row_b2b in pendientes_b2b.iterrows():
+                            ped_id_b2b = str(row_b2b.get("Pedido_ID", ""))
+                            cli_b2b = str(row_b2b.get("Cliente", ""))
+                            fec_b2b = str(row_b2b.get("Fecha", ""))
+                            tot_b2b = str(row_b2b.get("Total", "0"))
+                            st.markdown(f"**📦 {ped_id_b2b}** — **{cli_b2b}** — 📅 {fec_b2b} — 💰 **${tot_b2b}**")
+                            try:
+                                items_b2b = json.loads(row_b2b.get("Items_JSON", "[]"))
+                            except Exception:
+                                items_b2b = []
+                            if items_b2b:
+                                resumen_it = " · ".join(f"**{it.get('cantidad', 1)}x** {it.get('nombre', '')}" for it in items_b2b)
+                                st.caption(resumen_it)
+                            cb1, cb2 = st.columns([2, 1])
+                            if cb1.button(f"🛒 Cargar pedido {ped_id_b2b} al Carrito", key=f"load_b2b_cart_{idx_b2b}", type="primary", use_container_width=True):
+                                st.session_state["carrito"] = []
+                                st.session_state["tipo_lista_v6"] = "Mayorista"
+                                for it in items_b2b:
+                                    p_unit_ov = _parse_float(it.get("precioFinal", 0))
+                                    p_base_ov = _parse_float(it.get("precioBase", 0))
+                                    vend_it = it.get("vendedor", vendedor_sel)
+                                    if vend_it not in vendedores_list:
+                                        vend_it = vendedor_sel
+                                    item_c, _ = _armar_item_carrito_desde_producto(
+                                        it.get("nombre", ""), int(it.get("cantidad", 1)),
+                                        df_lp, df_v, df_r, "Mayorista", vend_it,
+                                        precio_unit_override=(p_unit_ov if p_unit_ov > 0 else None),
+                                        precio_base_override=(p_base_ov if p_base_ov > 0 else None)
+                                    )
+                                    if item_c is not None:
+                                        st.session_state["carrito"].append(item_c)
+                                df_ped_b2b.at[idx_b2b, "Estado"] = "En Carrito"
+                                save_data("Pedidos_B2B", df_ped_b2b)
+                                _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, "Mayorista")
+                                st.toast(f"✅ Pedido {ped_id_b2b} cargado al carrito")
+                                st.rerun()
+                            if cb2.button("🗑️ Descartar", key=f"disc_b2b_{idx_b2b}", use_container_width=True):
+                                df_ped_b2b.at[idx_b2b, "Estado"] = "Cancelado"
+                                save_data("Pedidos_B2B", df_ped_b2b)
+                                st.rerun()
+                            st.markdown("---")
             
             st.divider()
             

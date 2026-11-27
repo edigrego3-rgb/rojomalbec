@@ -124,3 +124,42 @@ def guardar_visibilidad(nombres_visibles, todos_los_nombres):
         st.error(f"Error guardando visibilidad: {e}")
         return False
 
+def registrar_pedido_b2b(cliente_nombre, cliente_tel, cliente_dir, items_carrito, total_pedido):
+    """Registra el pedido en la hoja Pedidos_B2B para que aparezca automáticamente en el ERP."""
+    import json
+    from datetime import datetime
+    gc = get_connection()
+    if not gc:
+        return None
+    try:
+        sh = gc.open(SHEET_NAME)
+        ws = sh.worksheet("Pedidos_B2B")
+        now_dt = datetime.now()
+        pedido_id = f"B2B-{now_dt.strftime('%y%m%d-%H%M%S')}"
+        fecha_str = now_dt.strftime("%Y-%m-%d %H:%M")
+        cliente_display = f"{cliente_nombre} (Tel: {cliente_tel} | Dir: {cliente_dir})".strip()
+        items_payload = []
+        for it in items_carrito:
+            items_payload.append({
+                "nombre": it.get("nombre", ""),
+                "cantidad": int(it.get("cantidad", 1)),
+                "precioFinal": float(it.get("precio", 0)),
+                "subtotal": float(it.get("subtotal", 0)),
+                "canal": "B2B Mayorista",
+                "vendedor": "Rojo Malbec (Directo)",
+                "cliente_nombre": cliente_nombre
+            })
+        fila = [
+            pedido_id,
+            fecha_str,
+            cliente_display,
+            json.dumps(items_payload, ensure_ascii=False),
+            str(total_pedido),
+            "Pendiente"
+        ]
+        ws.append_row(fila, value_input_option="USER_ENTERED")
+        return pedido_id
+    except Exception:
+        return None
+
+

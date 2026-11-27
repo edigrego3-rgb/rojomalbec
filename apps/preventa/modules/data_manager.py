@@ -240,3 +240,42 @@ def get_estadisticas_vendedor(vendedor_nombre):
     except Exception as e:
         return stats
 
+def registrar_pedido_preventa(vendedor_nombre, cliente_final, direccion, items_carrito, total_costo, total_venta):
+    """Registra el pedido de preventa en la hoja Pedidos_B2B para que aparezca automáticamente en el ERP."""
+    import json
+    from datetime import datetime
+    gc = get_connection()
+    if not gc:
+        return None
+    try:
+        sh = gc.open(SHEET_NAME)
+        ws = sh.worksheet("Pedidos_B2B")
+        now_dt = datetime.now()
+        pedido_id = f"PREV-{now_dt.strftime('%y%m%d-%H%M%S')}"
+        fecha_str = now_dt.strftime("%Y-%m-%d %H:%M")
+        cliente_display = f"{cliente_final} (Vend: {vendedor_nombre} | Dir: {direccion})".strip()
+        items_payload = []
+        for it in items_carrito:
+            items_payload.append({
+                "nombre": it.get("nombre", ""),
+                "cantidad": int(it.get("cantidad", 1)),
+                "precioBase": float(it.get("costo", 0)),
+                "precioFinal": float(it.get("precio_venta", it.get("costo", 0))),
+                "canal": "Preventa",
+                "vendedor": vendedor_nombre,
+                "cliente_nombre": cliente_final
+            })
+        fila = [
+            pedido_id,
+            fecha_str,
+            cliente_display,
+            json.dumps(items_payload, ensure_ascii=False),
+            str(total_venta),
+            "Pendiente"
+        ]
+        ws.append_row(fila, value_input_option="USER_ENTERED")
+        return pedido_id
+    except Exception:
+        return None
+
+
