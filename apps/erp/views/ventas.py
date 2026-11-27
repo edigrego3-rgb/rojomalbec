@@ -439,6 +439,17 @@ def _armar_item_carrito_desde_producto(nombre_receta, cantidad_envases, df_lp, d
         aviso_stock = f"⚠️ '{nombre_oficial}' ({v_env} un. = {v_cant_kg:.3f} kg) supera el stock del lote {lote_sel} ({mejor_stock:.3f} kg disp.)."
     return item_carrito, aviso_stock
 
+def _detectar_familia_venta(nombre_producto):
+    """Clasifica el producto en el orden pedido: 1º Sales, 2º Blends, 3º Pimientas, 4º Tés."""
+    n = _norm_txt(nombre_producto)
+    if n.startswith("sal ") or " sal " in f" {n} ":
+        return 1, "🧂 Sales"
+    if "pimienta" in n:
+        return 3, "🌶️ Pimientas"
+    if n.startswith("te ") or " te " in f" {n} " or "rooibos" in n or "karak" in n or "puerh" in n or "zoco" in n:
+        return 4, "🍵 Tés"
+    return 2, "🌿 Blends"
+
 def render_ventas_tab():
     st.subheader("💰 Módulo de Ventas, Ganancias y Costo por Kilo")
     
@@ -749,20 +760,60 @@ def render_ventas_tab():
             
             st.divider()
             
-            # --- SELECCIÓN DE PRODUCTO/LOTE ---
+            # --- SELECCIÓN DE PRODUCTO/LOTE (ERGONÓMICO: FAMILIA -> PRODUCTO -> ENVASES -> LOTE) ---
             st.markdown("#### 2. Selección de Productos")
-            # Construir etiquetas descriptivas para cada lote
-            lote_display_map = {}
-            for _, row_lp in df_lp.iterrows():
-                _lote = row_lp["Lote_Produccion"]
-                _prod = row_lp["Producto"]
-                _fecha = str(row_lp.get("Fecha_Produccion", ""))[:10]
-                _kg_vend = df_v[df_v['Lote_Produccion'] == _lote]['Cantidad_Vendida_KG'].sum() if not df_v.empty else 0
-                _stock = row_lp["Kilos_Producidos"] - _kg_vend
-                lote_display_map[_lote] = f"{_lote}  ▸  {_prod}  ▸  {_stock:.3f} kg  ▸  {_fecha}"
+            col_f1, col_f2 = st.columns([3.2, 1])
+            familias_opciones = ["🏠 Todos", "🧂 Sales", "🌿 Blends", "🌶️ Pimientas", "🍵 Tés"]
+            familia_sel = col_f1.radio("Filtrar por Familia", familias_opciones, horizontal=True, key="venta_familia_filtro")
+            solo_con_stock = col_f2.checkbox("Solo lotes con stock", value=True, key="venta_solo_stock_chk")
 
-            lotes_opts = sorted(df_lp["Lote_Produccion"].unique())
-            lote_sel = st.selectbox("Seleccionar Lote a Vender", lotes_opts, format_func=lambda x: lote_display_map.get(x, x))
+            # Construir etiquetas descriptivas ordenadas por: 1º Sales, 2º Blends, 3º Pimientas, 4º Tés -> Producto (A-Z)
+            lote_display_map = {}
+            lotes_meta = []
+            ventas_por_lote_dict = df_v.groupby("Lote_Produccion")["Cantidad_Vendida_KG"].sum().to_dict() if not df_v.empty else {}
+
+            for _, row_lp in df_lp.iterrows():
+                _lote = str(row_lp["Lote_Produccion"])
+                _prod = str(row_lp["Producto"])
+                _fecha = str(row_lp.get("Fecha_Produccion", ""))[:10]
+                _kg_vend = float(ventas_por_lote_dict.get(_lote, 0.0))
+                _stock = _parse_float(row_lp.get("Kilos_Producidos", 0)) - _kg_vend
+                _gramaje = _parse_float(row_lp.get("Gramaje_Por_Envase", 0))
+                _env_disp = int(round((_stock * 1000.0) / _gramaje)) if _gramaje > 0 else 0
+                _fam_ord, _fam_nom = _detectar_familia_venta(_prod)
+
+                if familia_sel != "🏠 Todos" and _fam_nom != familia_sel:
+                    continue
+                if solo_con_stock and _stock <= 0.001:
+                    continue
+
+                _env_txt = f"{_env_disp} env." if _gramaje > 0 else f"{_stock:.2f} kg"
+                lote_display_map[_lote] = f"{_prod}  ▸  {_env_txt} ({_stock:.3f} kg)  ▸  [{_fam_nom}]  ▸  Lote: {_lote} ({_fecha})"
+                lotes_meta.append((_fam_ord, _prod.lower(), -_stock, _lote))
+
+            # Si el filtro dejó vacía la lista, mostrar todos los de esa familia aunque estén sin stock
+            if not lotes_meta:
+                for _, row_lp in df_lp.iterrows():
+                    _lote = str(row_lp["Lote_Produccion"])
+                    _prod = str(row_lp["Producto"])
+                    _fecha = str(row_lp.get("Fecha_Produccion", ""))[:10]
+                    _kg_vend = float(ventas_por_lote_dict.get(_lote, 0.0))
+                    _stock = _parse_float(row_lp.get("Kilos_Producidos", 0)) - _kg_vend
+                    _gramaje = _parse_float(row_lp.get("Gramaje_Por_Envase", 0))
+                    _env_disp = int(round((_stock * 1000.0) / _gramaje)) if _gramaje > 0 else 0
+                    _fam_ord, _fam_nom = _detectar_familia_venta(_prod)
+                    if familia_sel != "🏠 Todos" and _fam_nom != familia_sel:
+                        continue
+                    _env_txt = f"{_env_disp} env." if _gramaje > 0 else f"{_stock:.2f} kg"
+                    lote_display_map[_lote] = f"{_prod}  ▸  {_env_txt} ({_stock:.3f} kg)  ▸  [{_fam_nom}]  ▸  Lote: {_lote} ({_fecha})"
+                    lotes_meta.append((_fam_ord, _prod.lower(), -_stock, _lote))
+
+            lotes_meta.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+            lotes_opts = [x[3] for x in lotes_meta]
+            if not lotes_opts:
+                st.warning("No hay lotes para la familia seleccionada.")
+                return
+            lote_sel = st.selectbox("Seleccionar Producto y Lote a Vender (Escribí el nombre para buscar rápido)", lotes_opts, format_func=lambda x: lote_display_map.get(x, x))
             
             lote_match = df_lp[df_lp["Lote_Produccion"] == lote_sel]
             if lote_match.empty:
@@ -931,14 +982,22 @@ def render_ventas_tab():
                 else:
                     st.error("Verifique cantidad.")
 
-            # --- VISTA DEL CARRITO ---
+            # --- VISTA DEL CARRITO (CON EDICIÓN / CAMBIO DE PRODUCTO INLINE) ---
             if st.session_state["carrito"]:
                 st.markdown("---")
                 st.markdown(f"### 🧾 Resumen de Venta: {cliente_sel}")
+
+                # Lista ordenada de productos para el selector de cambio rápido en carrito
+                prods_con_lote = sorted(
+                    df_lp["Producto"].dropna().unique().tolist(),
+                    key=lambda p: (_detectar_familia_venta(p)[0], str(p).lower())
+                )
                 
                 total_unidades_cart = 0
+                edit_idx_actual = st.session_state.get("_edit_cart_idx", None)
+
                 for i, item in enumerate(st.session_state["carrito"]):
-                    col_it1, col_it2, col_it3, col_it4, col_it5 = st.columns([2.2, 1.5, 1.3, 1.2, 0.5])
+                    col_it1, col_it2, col_it3, col_it4, col_it5, col_it6 = st.columns([2.2, 1.4, 1.3, 1.1, 0.45, 0.45])
                     col_it1.write(f"**{item['Producto']}**")
                     col_it2.write(f"{item['Descripción']}")
                     
@@ -953,10 +1012,44 @@ def render_ventas_tab():
                     col_it3.write(f"Unit: ${p_unit_item:,.0f}" + (f" *(PVP: ${pvp_sug_item:,.0f})*" if pvp_sug_item > 0 else ""))
                     col_it4.write(f"**${precio_mostrar:,.2f}**")
                     
-                    if col_it5.button("❌", key=f"del_cart_{i}"):
+                    if col_it5.button("✏️", key=f"edit_cart_btn_{i}", help="Cambiar este producto o modificar su cantidad"):
+                        st.session_state["_edit_cart_idx"] = None if edit_idx_actual == i else i
+                        st.rerun()
+
+                    if col_it6.button("❌", key=f"del_cart_{i}", help="Quitar del carrito"):
                         st.session_state["carrito"].pop(i)
+                        st.session_state["_edit_cart_idx"] = None
                         _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, tipo_lista)
                         st.rerun()
+
+                    if edit_idx_actual == i:
+                        with st.container():
+                            ce1, ce2, ce3, ce4 = st.columns([2.5, 1, 1, 0.8])
+                            idx_prod_def = prods_con_lote.index(item["Producto"]) if item["Producto"] in prods_con_lote else 0
+                            nuevo_prod_cart = ce1.selectbox(
+                                "Cambiar producto por:",
+                                prods_con_lote,
+                                index=idx_prod_def,
+                                format_func=lambda p: f"{p}  [{_detectar_familia_venta(p)[1]}]",
+                                key=f"sel_swap_prod_{i}"
+                            )
+                            nueva_cant_cart = ce2.number_input("Cant. Envases", min_value=1, value=int(unid_item), step=1, key=f"num_swap_cant_{i}")
+                            if ce3.button("💾 Guardar", key=f"save_swap_{i}", type="primary", use_container_width=True):
+                                p_override = p_unit_item if nuevo_prod_cart == item["Producto"] else None
+                                nuevo_it, _ = _armar_item_carrito_desde_producto(
+                                    nuevo_prod_cart, int(nueva_cant_cart),
+                                    df_lp, df_v, df_r, tipo_lista, vendedor_sel,
+                                    precio_unit_override=p_override
+                                )
+                                if nuevo_it is not None:
+                                    st.session_state["carrito"][i] = nuevo_it
+                                    st.session_state["_edit_cart_idx"] = None
+                                    _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, tipo_lista)
+                                    st.toast(f"✅ Modificado: {nuevo_prod_cart} ({nueva_cant_cart} un.)")
+                                    st.rerun()
+                            if ce4.button("Cancelar", key=f"cancel_swap_{i}", use_container_width=True):
+                                st.session_state["_edit_cart_idx"] = None
+                                st.rerun()
 
                 df_cart = pd.DataFrame(st.session_state["carrito"])
                 total_venta = df_cart["Precio_Facturado_Cliente"].sum() if "Precio_Facturado_Cliente" in df_cart.columns else df_cart["Subtotal"].sum()
@@ -1194,7 +1287,7 @@ def render_ventas_tab():
                     col_tot2.metric("📈 Ganancia Neta RM", f"${rem['Ganancia']:,.2f}")
                     
                     # Botones de acción
-                    col_btn1, col_btn2 = st.columns(2)
+                    col_btn1, col_btn2, col_btn3 = st.columns(3)
                     
                     # Botón PDF
                     if FPDF is not None:
@@ -1213,12 +1306,74 @@ def render_ventas_tab():
                                 )
                             except Exception as e:
                                 st.error(f"Error generando PDF del remito: {e}")
-                    
-                    # Botón anular remito completo
-                    if col_btn2.button("🗑️ Anular Remito Completo", key=f"del_rem_{rem_id}", type="secondary", use_container_width=True):
+
+                    # Botón Reabrir / Modificar Remito en el Carrito
+                    if col_btn2.button("✏️ Modificar en Carrito", key=f"reopen_rem_{rem_id}", use_container_width=True, help="Devuelve este remito al Carrito de Ventas para cambiar productos o cantidades y volver a confirmar"):
+                        items_reabiertos = []
+                        for _, item in items_rem.iterrows():
+                            p_nom = str(item.get("Producto", ""))
+                            lote_p = str(item.get("Lote_Produccion", ""))
+                            df_lp_m = df_lp[df_lp["Lote_Produccion"] == lote_p]
+                            gram_p = 1000.0
+                            costo_p = 0.0
+                            if not df_lp_m.empty:
+                                g_v = _parse_float(df_lp_m.iloc[0].get("Gramaje_Por_Envase", 0))
+                                if g_v > 0:
+                                    gram_p = g_v
+                                costo_p = _parse_float(df_lp_m.iloc[0].get("Costo_Unitario_KG", 0))
+                            kg_v = _parse_float(item.get("Cantidad_Vendida_KG", 0))
+                            unid_v = int(round((kg_v * 1000.0) / gram_p)) if gram_p > 0 else 1
+                            if unid_v <= 0:
+                                unid_v = 1
+                            sub_rm = _parse_float(item.get("Precio_Total", 0))
+                            fact_cli = _parse_float(item.get("Precio_Facturado_Cliente", sub_rm))
+                            p_unit_c = fact_cli / unid_v if unid_v > 0 else fact_cli
+                            p_kg_c = _parse_float(item.get("Precio_Venta_Unitario_KG", (sub_rm / kg_v if kg_v > 0 else 0)))
+
+                            # Buscar PVP Sugerido
+                            p_nom_clean = " ".join(p_nom.lower().split())
+                            df_r_m = df_r[df_r["Nombre"].apply(lambda x: " ".join(str(x).lower().split())) == p_nom_clean]
+                            pvp_s = 0.0
+                            if not df_r_m.empty:
+                                pvp_s = _parse_float(df_r_m.iloc[0].get("PVP_Sugerido", 0))
+                                if pvp_s <= 0:
+                                    pvp_s = _parse_float(df_r_m.iloc[0].get("Precio_Venta", 0))
+
+                            items_reabiertos.append({
+                                "Producto": p_nom,
+                                "Lote": lote_p,
+                                "Descripción": f"{unid_v} envases de {gram_p:g}g",
+                                "Unidades": unid_v,
+                                "Cant_KG": float(kg_v),
+                                "Precio_Unit": float(p_unit_c),
+                                "PVP_Sugerido": float(pvp_s),
+                                "Precio_KG": float(p_kg_c),
+                                "Subtotal": float(sub_rm),
+                                "Costo_KG": float(costo_p),
+                                "Vendedor": str(item.get("Vendedor", rem["Vendedor"])),
+                                "Precio_Facturado_Cliente": float(fact_cli),
+                                "Comision_Vendedor": _parse_float(item.get("Comision_Vendedor", 0)),
+                                "Estado_Comision": str(item.get("Estado_Comision", "Pagada"))
+                            })
+
                         uuids_remito = items_rem['UUID'].tolist()
                         df_v_new = df_v[~df_v['UUID'].isin(uuids_remito)]
                         save_data("ventas", df_v_new)
+                        st.session_state["ventas"] = load_data("ventas")
+                        st.session_state["carrito"] = items_reabiertos
+                        st.session_state["venta_cliente_sel"] = rem["Cliente"]
+                        st.session_state["venta_vendedor_sel"] = rem["Vendedor"]
+                        st.session_state["venta_forma_pago_sel"] = rem["Forma_Pago"]
+                        _guardar_carrito_activo(items_reabiertos, rem["Cliente"], rem["Vendedor"], rem["Forma_Pago"], "Mayorista")
+                        st.success(f"✅ Remito {rem_id} reabierto en el Carrito. Andá a la pestaña '💰 Registrar Venta' para hacer el cambio y volver a confirmar.")
+                        st.rerun()
+                    
+                    # Botón anular remito completo
+                    if col_btn3.button("🗑️ Anular Remito Completo", key=f"del_rem_{rem_id}", type="secondary", use_container_width=True):
+                        uuids_remito = items_rem['UUID'].tolist()
+                        df_v_new = df_v[~df_v['UUID'].isin(uuids_remito)]
+                        save_data("ventas", df_v_new)
+                        st.session_state["ventas"] = load_data("ventas")
                         st.success(f"Remito {rem_id} anulado. Se devolvieron los kg al stock.")
                         st.rerun()
         else:
