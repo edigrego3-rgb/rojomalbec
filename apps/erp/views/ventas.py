@@ -2,6 +2,8 @@ import streamlit as st
 import pandas as pd
 import uuid
 import io
+import os
+import json
 from datetime import datetime
 
 try:
@@ -9,6 +11,65 @@ try:
 except ImportError:
     FPDF = None
 from modules.data_manager import get_df, save_data, load_data, append_data
+
+def _get_borradores_path():
+    """Devuelve la ruta persistente del archivo de borradores de ventas."""
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    data_dir = os.path.join(base_dir, "data")
+    os.makedirs(data_dir, exist_ok=True)
+    return os.path.join(data_dir, "borradores_ventas.json")
+
+def _load_borradores():
+    """Lee el carrito activo y la lista de pedidos en espera desde el disco."""
+    ruta = _get_borradores_path()
+    default_data = {"activo": {}, "en_espera": []}
+    if not os.path.exists(ruta):
+        return default_data
+    try:
+        with open(ruta, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if not isinstance(data, dict):
+                return default_data
+            if "activo" not in data or not isinstance(data["activo"], dict):
+                data["activo"] = {}
+            if "en_espera" not in data or not isinstance(data["en_espera"], list):
+                data["en_espera"] = []
+            return data
+    except Exception:
+        return default_data
+
+def _save_borradores(data):
+    """Guarda en disco el estado del carrito activo y los pedidos en espera."""
+    ruta = _get_borradores_path()
+    try:
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+def _guardar_carrito_activo(items, cliente="", vendedor="", forma_pago="", tipo_lista="Minorista"):
+    """Actualiza únicamente el carrito activo en el archivo de borradores."""
+    data = _load_borradores()
+    if items:
+        data["activo"] = {
+            "items": items,
+            "cliente": cliente,
+            "vendedor": vendedor,
+            "forma_pago": forma_pago,
+            "tipo_lista": tipo_lista,
+            "updated_at": datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+        }
+    else:
+        data["activo"] = {}
+    _save_borradores(data)
+
+def _parse_float(val, default=0.0):
+    if val is None or pd.isna(val):
+        return default
+    try:
+        return float(str(val).replace(",", ".").strip())
+    except Exception:
+        return default
 
 def _clean_pdf_text(text):
     """Limpia caracteres fuera de latin-1 (ej: ō, —, •, etc.) para compatibilidad con FPDF."""
@@ -30,6 +91,113 @@ def _clean_pdf_text(text):
     for k, v in replacements.items():
         s = s.replace(k, v)
     return s.encode('latin-1', 'replace').decode('latin-1')
+
+def _generar_remito_pdf_bytes(rem_id, cliente, fecha_corta, forma_pago, items_rem, total_facturado, df_lp, df_r):
+    """Genera los bytes del PDF del Remito incluyendo P. Unitario, PVP Sugerido unitario y Cantidad Total."""
+    if FPDF is None:
+        return None
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    # Encabezado
+    pdf.set_font('Helvetica', 'B', 14)
+    pdf.cell(190, 8, _clean_pdf_text('Andrea Vanina Garcia'), ln=True, align='C')
+    pdf.set_font('Helvetica', 'B', 11)
+    pdf.cell(190, 6, _clean_pdf_text('Rojo Malbec - Sales & Blends de Especias y Tes'), ln=True, align='C')
+    pdf.set_font('Helvetica', '', 10)
+    pdf.cell(190, 5, _clean_pdf_text('CUIT: 27-28101369-1 | RNE: 04006325'), ln=True, align='C')
+    pdf.cell(190, 5, _clean_pdf_text('Ruta 14 s/n, CP. 5885, Los Hornillos - Cordoba'), ln=True, align='C')
+    pdf.ln(5)
+
+    # Info remito
+    pdf.set_font('Helvetica', 'B', 12)
+    pdf.cell(190, 8, _clean_pdf_text(f'Remito: {rem_id}'), ln=True)
+    pdf.set_font('Helvetica', '', 11)
+    pdf.cell(95, 6, _clean_pdf_text(f'Cliente: {cliente}'))
+    pdf.cell(95, 6, _clean_pdf_text(f'Fecha: {fecha_corta}'), ln=True)
+    pdf.cell(95, 6, _clean_pdf_text(f'Forma de Pago: {forma_pago}'), ln=True)
+    pdf.ln(4)
+
+    # Tabla header (190 mm total: 58 + 27 + 18 + 28 + 28 + 31)
+    pdf.set_font('Helvetica', 'B', 8.5)
+    pdf.set_fill_color(215, 215, 215)
+    pdf.cell(58, 8, 'Producto', 1, 0, 'C', True)
+    pdf.cell(27, 8, 'Cod. Barra', 1, 0, 'C', True)
+    pdf.cell(18, 8, 'Cant.', 1, 0, 'C', True)
+    pdf.cell(28, 8, 'P. Unitario', 1, 0, 'C', True)
+    pdf.cell(28, 8, 'PVP Sug.', 1, 0, 'C', True)
+    pdf.cell(31, 8, 'Subtotal', 1, 1, 'C', True)
+
+    # Tabla body
+    pdf.set_font('Helvetica', '', 8.5)
+    total_envases_remito = 0
+
+    for _, item in items_rem.iterrows():
+        prod_name = str(item.get('Producto', ''))
+        prod_name_limpio = " ".join(prod_name.lower().split())
+
+        # Buscar Gramaje en df_lp para calcular envases
+        lote_prod = str(item.get('Lote_Produccion', item.get('Lote', '')))
+        df_lp_match = df_lp[df_lp['Lote_Produccion'] == lote_prod] if not df_lp.empty else pd.DataFrame()
+        gramaje = 1000.0
+        if not df_lp_match.empty:
+            g_val = _parse_float(df_lp_match.iloc[0].get('Gramaje_Por_Envase', 0))
+            if g_val > 0:
+                gramaje = g_val
+
+        # Buscar Código de Barras y PVP Sugerido en df_r
+        df_r_match = df_r[df_r['Nombre'].apply(lambda x: " ".join(str(x).lower().split())) == prod_name_limpio] if not df_r.empty else pd.DataFrame()
+        codigo_barra = ""
+        pvp_sugerido = 0.0
+        if not df_r_match.empty:
+            r_row = df_r_match.iloc[0]
+            c_val = r_row.get('Codigo', '')
+            if pd.notna(c_val) and str(c_val).strip().lower() != 'nan':
+                codigo_barra = str(c_val).strip()
+            pvp_sugerido = _parse_float(r_row.get('PVP_Sugerido', 0))
+            if pvp_sugerido <= 0:
+                pvp_sugerido = _parse_float(r_row.get('Precio_Venta', 0))
+
+        if not codigo_barra:
+            codigo_barra = f"L {prod_name[:4].upper()}"
+
+        kg_totales = _parse_float(item.get('Cantidad_Vendida_KG', item.get('Cant_KG', 0)))
+        envases = int(round((kg_totales * 1000.0) / gramaje)) if gramaje > 0 else 0
+        if envases <= 0:
+            envases = 1
+        total_envases_remito += envases
+
+        total_importe = _parse_float(item.get('Precio_Facturado_Cliente', item.get('Precio_Total', item.get('Subtotal', 0))))
+        p_unit = total_importe / envases if envases > 0 else total_importe
+        if pvp_sugerido <= 0:
+            pvp_sugerido = p_unit
+
+        pdf.cell(58, 7, _clean_pdf_text(prod_name[:29]), 1)
+        pdf.cell(27, 7, _clean_pdf_text(codigo_barra[:14]), 1, 0, 'C')
+        pdf.cell(18, 7, f"{envases} un", 1, 0, 'C')
+        pdf.cell(28, 7, f"$ {p_unit:,.2f}", 1, 0, 'R')
+        pdf.cell(28, 7, f"$ {pvp_sugerido:,.2f}", 1, 0, 'R')
+        pdf.cell(31, 7, f"$ {total_importe:,.2f}", 1, 1, 'R')
+
+    # Fila de Totales (Cantidad Total de Envases + Monto Total)
+    pdf.set_font('Helvetica', 'B', 9.5)
+    pdf.set_fill_color(240, 240, 240)
+    pdf.cell(85, 8, 'CANTIDAD TOTAL DE ENVASES', 1, 0, 'R', True)
+    pdf.cell(18, 8, f"{total_envases_remito} un", 1, 0, 'C', True)
+    pdf.cell(56, 8, 'TOTAL A PAGAR', 1, 0, 'R', True)
+    pdf.cell(31, 8, f"$ {total_facturado:,.2f}", 1, 1, 'R', True)
+    pdf.ln(10)
+
+    # Firma
+    pdf.set_font('Helvetica', '', 9)
+    pdf.cell(95, 6, '________________________', 0, 0, 'C')
+    pdf.cell(95, 6, '________________________', 0, 1, 'C')
+    pdf.cell(95, 6, 'Firma Vendedor', 0, 0, 'C')
+    pdf.cell(95, 6, 'Firma Cliente', 0, 1, 'C')
+
+    pdf_output = pdf.output()
+    return bytes(pdf_output) if not isinstance(pdf_output, bytes) else pdf_output
 
 def render_ventas_tab():
     st.subheader("💰 Módulo de Ventas, Ganancias y Costo por Kilo")
@@ -118,10 +286,6 @@ def render_ventas_tab():
         elif df_lp.empty:
             st.warning("⚠️ No hay lotes de producción disponibles.")
         else:
-            # --- PANEL DE CLIENTE, VENDEDOR Y PAGO (PERSISTENTE) ---
-            st.markdown("#### 1. Identificación Comercial")
-            col_c1, col_c2, col_c3 = st.columns(3)
-            
             # Cargar vendedores desde DB
             df_vend = load_data("vendedores")
             if not df_vend.empty:
@@ -129,10 +293,109 @@ def render_ventas_tab():
             else:
                 vendedores_activos = []
             vendedores_list = ["Rojo Malbec (Directo)"] + sorted(vendedores_activos)
+            clientes_list = sorted(df_c["Nombre"].unique())
+            formas_pago_list = ["Efectivo", "Transferencia", "Cheque", "Cuenta Corriente", "Otro"]
+
+            # --- RECUPERACIÓN AUTOMÁTICA DE BORRADOR ANTE CORTE DE LUZ O CIERRE ---
+            borradores_data = _load_borradores()
+            if "carrito" not in st.session_state:
+                activo_saved = borradores_data.get("activo", {})
+                items_saved = activo_saved.get("items", [])
+                if items_saved:
+                    st.session_state["carrito"] = items_saved
+                    if activo_saved.get("vendedor") in vendedores_list:
+                        st.session_state["venta_vendedor_sel"] = activo_saved.get("vendedor")
+                    if activo_saved.get("cliente") in clientes_list:
+                        st.session_state["venta_cliente_sel"] = activo_saved.get("cliente")
+                    if activo_saved.get("forma_pago") in formas_pago_list:
+                        st.session_state["venta_forma_pago_sel"] = activo_saved.get("forma_pago")
+                    if activo_saved.get("tipo_lista") in ["Minorista", "Mayorista"]:
+                        st.session_state["tipo_lista_v6"] = activo_saved.get("tipo_lista")
+                    st.session_state["_aviso_borrador_recuperado"] = activo_saved.get("updated_at", "")
+                else:
+                    st.session_state["carrito"] = []
+
+            # --- BANNER DE DESCARGA INMEDIATA DEL ÚLTIMO REMITO CONFIRMADO ---
+            if st.session_state.get("ultimo_remito_pdf"):
+                ult = st.session_state["ultimo_remito_pdf"]
+                st.success(f"✅ Venta confirmada: **{ult['id']}** — Cliente: **{ult['cliente']}** — Cantidad Total: **{ult['unidades']} un.** — Total: **$ {ult['total']:,.2f}**")
+                c_dl1, c_dl2 = st.columns([3, 1])
+                if ult.get("bytes"):
+                    c_dl1.download_button(
+                        f"⬇️ Descargar Remito PDF ({ult['id']})",
+                        data=ult["bytes"],
+                        file_name=f"{ult['id']}.pdf",
+                        mime="application/pdf",
+                        type="primary",
+                        use_container_width=True,
+                        key=f"dl_fast_{ult['id']}"
+                    )
+                if c_dl2.button("✖️ Cerrar aviso", key="close_ult_rem", use_container_width=True):
+                    del st.session_state["ultimo_remito_pdf"]
+                    st.rerun()
+                st.divider()
+
+            # --- AVISO SI SE RECUPERÓ UN PEDIDO TRAS CORTE DE LUZ / CIERRE ---
+            if st.session_state.get("_aviso_borrador_recuperado") and st.session_state.get("carrito"):
+                st.info(f"🔄 **Pedido en curso recuperado automáticamente** ({len(st.session_state['carrito'])} producto/s cargados — última modificación: {st.session_state['_aviso_borrador_recuperado']}).")
+
+            # --- PANEL DE PEDIDOS EN ESPERA ---
+            pedidos_espera = borradores_data.get("en_espera", [])
+            if pedidos_espera:
+                with st.expander(f"⏸️ Pedidos en Espera ({len(pedidos_espera)}) — Clic para ver o retomar", expanded=False):
+                    for idx_esp, ped in enumerate(pedidos_espera):
+                        items_ped = ped.get("items", [])
+                        tot_ped = sum(_parse_float(x.get("Precio_Facturado_Cliente", x.get("Subtotal", 0))) for x in items_ped)
+                        c_e1, c_e2, c_e3 = st.columns([3, 1, 1])
+                        c_e1.markdown(f"**{ped.get('cliente', 'Sin cliente')}** ({ped.get('tipo_lista', 'Minorista')}) — {len(items_ped)} ítem(s) — **${tot_ped:,.2f}** *(guardado {ped.get('fecha', '')})*")
+                        if c_e2.button("▶️ Retomar", key=f"retomar_esp_{idx_esp}", use_container_width=True, type="primary"):
+                            # Si hay un carrito activo ahora mismo, lo pasamos a espera para no perderlo
+                            carrito_actual = st.session_state.get("carrito", [])
+                            ped_a_retomar = pedidos_espera.pop(idx_esp)
+                            if carrito_actual:
+                                pedidos_espera.append({
+                                    "id": f"ESP-{datetime.now().strftime('%H%M%S')}",
+                                    "cliente": st.session_state.get("venta_cliente_sel", clientes_list[0]),
+                                    "vendedor": st.session_state.get("venta_vendedor_sel", vendedores_list[0]),
+                                    "forma_pago": st.session_state.get("venta_forma_pago_sel", formas_pago_list[0]),
+                                    "tipo_lista": st.session_state.get("tipo_lista_v6", "Minorista"),
+                                    "items": carrito_actual,
+                                    "fecha": datetime.now().strftime("%d/%m %H:%M")
+                                })
+                            st.session_state["carrito"] = ped_a_retomar.get("items", [])
+                            if ped_a_retomar.get("vendedor") in vendedores_list:
+                                st.session_state["venta_vendedor_sel"] = ped_a_retomar.get("vendedor")
+                            if ped_a_retomar.get("cliente") in clientes_list:
+                                st.session_state["venta_cliente_sel"] = ped_a_retomar.get("cliente")
+                            if ped_a_retomar.get("forma_pago") in formas_pago_list:
+                                st.session_state["venta_forma_pago_sel"] = ped_a_retomar.get("forma_pago")
+                            if ped_a_retomar.get("tipo_lista") in ["Minorista", "Mayorista"]:
+                                st.session_state["tipo_lista_v6"] = ped_a_retomar.get("tipo_lista")
+                            borradores_data["en_espera"] = pedidos_espera
+                            borradores_data["activo"] = {
+                                "items": st.session_state["carrito"],
+                                "cliente": st.session_state.get("venta_cliente_sel", clientes_list[0]),
+                                "vendedor": st.session_state.get("venta_vendedor_sel", vendedores_list[0]),
+                                "forma_pago": st.session_state.get("venta_forma_pago_sel", formas_pago_list[0]),
+                                "tipo_lista": st.session_state.get("tipo_lista_v6", "Minorista"),
+                                "updated_at": datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+                            }
+                            _save_borradores(borradores_data)
+                            st.toast("✅ Pedido retomado")
+                            st.rerun()
+                        if c_e3.button("🗑️ Descartar", key=f"del_esp_{idx_esp}", use_container_width=True):
+                            pedidos_espera.pop(idx_esp)
+                            borradores_data["en_espera"] = pedidos_espera
+                            _save_borradores(borradores_data)
+                            st.rerun()
+
+            # --- PANEL DE CLIENTE, VENDEDOR Y PAGO (PERSISTENTE) ---
+            st.markdown("#### 1. Identificación Comercial")
+            col_c1, col_c2, col_c3 = st.columns(3)
             
-            vendedor_sel = col_c1.selectbox("Vendedor / Canal", vendedores_list)
-            cliente_sel = col_c2.selectbox("Seleccionar Cliente", sorted(df_c["Nombre"].unique()))
-            forma_pago = col_c3.selectbox("Forma de Pago", ["Efectivo", "Transferencia", "Cheque", "Cuenta Corriente", "Otro"])
+            vendedor_sel = col_c1.selectbox("Vendedor / Canal", vendedores_list, key="venta_vendedor_sel")
+            cliente_sel = col_c2.selectbox("Seleccionar Cliente", clientes_list, key="venta_cliente_sel")
+            forma_pago = col_c3.selectbox("Forma de Pago", formas_pago_list, key="venta_forma_pago_sel")
             
             st.divider()
             
@@ -190,10 +453,6 @@ def render_ventas_tab():
             else:
                 col_i3.metric("🎁 Envases", "Sin fraccionar")
 
-            # --- CARRITO DE VENTAS (MODO SHOWROOM) ---
-            if "carrito" not in st.session_state:
-                st.session_state["carrito"] = []
-
             # --- PANEL DE SELECCIÓN DE PRECIOS Y MODO ---
             st.markdown("#### 3. Configuración de Venta")
             col_li1, col_li2 = st.columns(2)
@@ -201,6 +460,10 @@ def render_ventas_tab():
             
             tiene_envases = cantidad_envases_lote > 0 and gramaje_envase > 0
             modo_venta = col_li2.radio("Modo de Venta", ["Por Envases", "Por Kilogramos"] if tiene_envases else ["Por Kilogramos"], horizontal=True, key="modo_venta_v6")
+
+            # Sincronizar metadatos del borrador si hay items en el carrito
+            if st.session_state.get("carrito"):
+                _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, tipo_lista)
             
             # Obtener precios guardados de la receta usando el ID (más robusto que el nombre)
             rid_lote = lote_data.get("Id_Receta")
@@ -216,8 +479,11 @@ def render_ventas_tab():
                 return
 
             receta_info = receta_match.iloc[0]
-            p_min = float(receta_info.get("Precio_Venta", 0)) if pd.notna(receta_info.get("Precio_Venta")) else 0.0
-            p_may = float(receta_info.get("Precio_Mayorista", 0)) if pd.notna(receta_info.get("Precio_Mayorista")) else 0.0
+            p_min = _parse_float(receta_info.get("Precio_Venta", 0))
+            p_may = _parse_float(receta_info.get("Precio_Mayorista", 0))
+            p_pvp_sug = _parse_float(receta_info.get("PVP_Sugerido", 0))
+            if p_pvp_sug <= 0:
+                p_pvp_sug = p_min
             
             # Sugerir precio base según lista
             p_sugerido_unit = p_min if tipo_lista == "Minorista" else p_may
@@ -236,16 +502,18 @@ def render_ventas_tab():
                     v_cant = (v_env * gramaje_envase) / 1000
                     v_p_kg_final = (v_p_unit_final * 1000 / gramaje_envase) if gramaje_envase > 0 else 0
                     v_desc = f"{v_env} envases de {gramaje_envase}g"
+                    v_unidades = int(v_env)
                     
                     precio_facturado_cliente = v_p_unit_final * v_env
                     comision_vendedor = 0.0
-                    st.info(f"📋 **Desglose RM:** {v_env} un. x ${v_p_unit_final:,.2f} = **${precio_facturado_cliente:,.2f}**")
+                    st.info(f"📋 **Desglose RM:** {v_env} un. x ${v_p_unit_final:,.2f} = **${precio_facturado_cliente:,.2f}** &nbsp;|&nbsp; 🏷️ **PVP Sugerido unitario:** ${p_pvp_sug:,.2f}")
                 else:
                     p_sugerido_kg = (p_sugerido_unit * 1000 / gramaje_envase) if gramaje_envase > 0 else 0
                     v_cant = col_v1.number_input("Cantidad (KG)", min_value=0.001, max_value=float(max(stock_disponible_kg, 0.001)), step=0.1, key=f"v_cant_kg_{key_suffix}")
                     v_p_kg_final = col_v2.number_input("Precio por KG ($)", value=float(p_sugerido_kg), min_value=0.0, step=10.0, key=f"v_pkg_{key_suffix}")
                     v_p_unit_final = v_p_kg_final
                     v_desc = f"{v_cant:.3f} KG"
+                    v_unidades = int(round((v_cant * 1000) / gramaje_envase)) if gramaje_envase > 0 else 1
                     
                     precio_facturado_cliente = v_p_kg_final * v_cant
                     comision_vendedor = 0.0
@@ -262,11 +530,12 @@ def render_ventas_tab():
                     v_cant = (v_env * gramaje_envase) / 1000
                     v_p_kg_final = (v_p_unit_final * 1000 / gramaje_envase) if gramaje_envase > 0 else 0
                     v_desc = f"{v_env} envases de {gramaje_envase}g"
+                    v_unidades = int(v_env)
                     
                     precio_facturado_cliente = v_p_cliente * v_env
                     ingreso_rm = v_p_unit_final * v_env
                     comision_vendedor = precio_facturado_cliente - ingreso_rm
-                    st.info(f"📋 **Facturado:** ${precio_facturado_cliente:,.2f} | 🏭 **Para RM:** ${ingreso_rm:,.2f} | 🤝 **Comisión:** ${comision_vendedor:,.2f}")
+                    st.info(f"📋 **Facturado:** ${precio_facturado_cliente:,.2f} | 🏭 **Para RM:** ${ingreso_rm:,.2f} | 🤝 **Comisión:** ${comision_vendedor:,.2f} | 🏷️ **PVP Sug.:** ${p_pvp_sug:,.2f}")
                 else:
                     p_sugerido_kg = (p_sugerido_unit * 1000 / gramaje_envase) if gramaje_envase > 0 else 0
                     v_cant = c_a.number_input("Cantidad (KG)", min_value=0.001, max_value=float(max(stock_disponible_kg, 0.001)), step=0.1, key=f"v_cant_kg_{key_suffix}")
@@ -274,6 +543,7 @@ def render_ventas_tab():
                     v_p_cliente_kg = c_c.number_input("Precio Remito KG", value=float(p_sugerido_kg*1.3), step=10.0, key=f"v_p_cli_kg_{key_suffix}")
                     v_p_unit_final = v_p_kg_final
                     v_desc = f"{v_cant:.3f} KG"
+                    v_unidades = int(round((v_cant * 1000) / gramaje_envase)) if gramaje_envase > 0 else 1
                     
                     precio_facturado_cliente = v_p_cliente_kg * v_cant
                     ingreso_rm = v_p_kg_final * v_cant
@@ -286,12 +556,15 @@ def render_ventas_tab():
                 if v_cant > stock_disponible_kg:
                     st.error("Stock insuficiente.")
                 elif v_cant > 0:
+                    p_unit_cliente = (precio_facturado_cliente / v_unidades) if v_unidades > 0 else precio_facturado_cliente
                     item_carrito = {
                         "Producto": producto_lote,
                         "Lote": lote_sel,
                         "Descripción": v_desc,
+                        "Unidades": int(max(v_unidades, 1)),
                         "Cant_KG": float(v_cant),
-                        "Precio_Unit": float(v_p_unit_final),
+                        "Precio_Unit": float(p_unit_cliente),
+                        "PVP_Sugerido": float(p_pvp_sug),
                         "Precio_KG": float(v_p_kg_final),
                         "Subtotal": float(item_subtotal), # Para RM
                         "Costo_KG": float(costo_unitario_lote),
@@ -301,7 +574,9 @@ def render_ventas_tab():
                         "Estado_Comision": "Pagada" if vendedor_sel == "Rojo Malbec (Directo)" else "Pendiente"
                     }
                     st.session_state["carrito"].append(item_carrito)
-                    st.toast(f"✅ {producto_lote} agregado")
+                    _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, tipo_lista)
+                    st.session_state.pop("_aviso_borrador_recuperado", None)
+                    st.toast(f"✅ {producto_lote} agregado y autoguardado")
                     st.rerun()
                 else:
                     st.error("Verifique cantidad.")
@@ -311,32 +586,63 @@ def render_ventas_tab():
                 st.markdown("---")
                 st.markdown(f"### 🧾 Resumen de Venta: {cliente_sel}")
                 
+                total_unidades_cart = 0
                 for i, item in enumerate(st.session_state["carrito"]):
-                    col_it1, col_it2, col_it3, col_it4 = st.columns([2, 2, 1, 0.5])
+                    col_it1, col_it2, col_it3, col_it4, col_it5 = st.columns([2.2, 1.5, 1.3, 1.2, 0.5])
                     col_it1.write(f"**{item['Producto']}**")
                     col_it2.write(f"{item['Descripción']}")
                     
-                    # Mostrar el precio de cara al cliente
-                    precio_mostrar = item.get("Precio_Facturado_Cliente", item["Subtotal"])
-                    col_it3.write(f"**${precio_mostrar:,.2f}**")
+                    precio_mostrar = _parse_float(item.get("Precio_Facturado_Cliente", item.get("Subtotal", 0)))
+                    unid_item = int(item.get("Unidades", 0))
+                    if unid_item <= 0:
+                        unid_item = 1
+                    total_unidades_cart += unid_item
+                    p_unit_item = _parse_float(item.get("Precio_Unit", precio_mostrar / unid_item))
+                    pvp_sug_item = _parse_float(item.get("PVP_Sugerido", 0))
                     
-                    if col_it4.button("❌", key=f"del_cart_{i}"):
+                    col_it3.write(f"Unit: ${p_unit_item:,.0f}" + (f" *(PVP: ${pvp_sug_item:,.0f})*" if pvp_sug_item > 0 else ""))
+                    col_it4.write(f"**${precio_mostrar:,.2f}**")
+                    
+                    if col_it5.button("❌", key=f"del_cart_{i}"):
                         st.session_state["carrito"].pop(i)
+                        _guardar_carrito_activo(st.session_state["carrito"], cliente_sel, vendedor_sel, forma_pago, tipo_lista)
                         st.rerun()
 
                 df_cart = pd.DataFrame(st.session_state["carrito"])
                 total_venta = df_cart["Precio_Facturado_Cliente"].sum() if "Precio_Facturado_Cliente" in df_cart.columns else df_cart["Subtotal"].sum()
-                st.markdown(f"#### 💰 TOTAL A PAGAR (Cliente): **$ {total_venta:,.2f}**")
+                st.markdown(f"#### 📦 Cantidad Total: **{total_unidades_cart} envases** &nbsp;&nbsp;|&nbsp;&nbsp; 💰 TOTAL A PAGAR (Cliente): **$ {total_venta:,.2f}**")
                 
-                col_acc1, col_acc2 = st.columns(2)
+                col_acc1, col_acc2, col_acc3 = st.columns([1, 1, 1.4])
                 
                 if col_acc1.button("🗑️ Vaciar Carrito", use_container_width=True):
                     st.session_state["carrito"] = []
+                    st.session_state.pop("_aviso_borrador_recuperado", None)
+                    _guardar_carrito_activo([])
+                    st.rerun()
+
+                if col_acc2.button("⏸️ Dejar en Espera", use_container_width=True, help="Pausa este pedido para cargar otra venta urgente y retomarlo más tarde"):
+                    b_data = _load_borradores()
+                    b_data["en_espera"].append({
+                        "id": f"ESP-{datetime.now().strftime('%H%M%S')}",
+                        "cliente": cliente_sel,
+                        "vendedor": vendedor_sel,
+                        "forma_pago": forma_pago,
+                        "tipo_lista": tipo_lista,
+                        "items": st.session_state["carrito"],
+                        "fecha": datetime.now().strftime("%d/%m %H:%M")
+                    })
+                    b_data["activo"] = {}
+                    _save_borradores(b_data)
+                    st.session_state["carrito"] = []
+                    st.session_state.pop("_aviso_borrador_recuperado", None)
+                    st.toast(f"⏸️ Pedido de {cliente_sel} guardado en espera")
                     st.rerun()
                 
-                if col_acc2.button("🚀 CONFIRMAR VENTA COMPLETA", type="primary", use_container_width=True):
+                if col_acc3.button("🚀 CONFIRMAR VENTA COMPLETA", type="primary", use_container_width=True):
                     # FIX BUG #1: Remito_ID con timestamp (evita duplicados)
-                    remito_id = f"REM-{datetime.now().strftime('%y%m%d-%H%M%S')}"
+                    now_dt = datetime.now()
+                    remito_id = f"REM-{now_dt.strftime('%y%m%d-%H%M%S')}"
+                    fecha_venta_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
                     
                     nuevas_ventas = []
                     for item in st.session_state["carrito"]:
@@ -345,13 +651,14 @@ def render_ventas_tab():
                             "UUID": str(uuid.uuid4()),
                             "Remito_ID": remito_id,
                             "Lote_Produccion": item["Lote"],
+                            "Producto": item["Producto"],
                             "Cliente": cliente_sel,
                             "Forma_Pago": forma_pago,
                             "Cantidad_Vendida_KG": float(item["Cant_KG"]),
                             "Precio_Venta_Unitario_KG": float(item["Precio_KG"]),
                             "Precio_Total": float(item["Subtotal"]),
                             "Ganancia_Neta": float(ganancia),
-                            "Fecha_Venta": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                            "Fecha_Venta": fecha_venta_str,
                             "Vendedor": item.get("Vendedor", "Rojo Malbec (Directo)"),
                             "Precio_Facturado_Cliente": item.get("Precio_Facturado_Cliente", float(item["Subtotal"])),
                             "Comision_Vendedor": item.get("Comision_Vendedor", 0.0),
@@ -359,14 +666,32 @@ def render_ventas_tab():
                         }
                         nuevas_ventas.append(nueva_v)
                     
-                    # FIX BUG #2: Leer datos FRESCOS de Google Sheets (no session_state viejo)
-                    append_data("ventas", pd.DataFrame(nuevas_ventas))
+                    df_nuevas_ventas = pd.DataFrame(nuevas_ventas)
+                    cols_sheet = [c for c in df_nuevas_ventas.columns if c != "Producto"]
+                    append_data("ventas", df_nuevas_ventas[cols_sheet])
                     
+                    # Generar PDF del remito para descarga inmediata
+                    try:
+                        pdf_fast = _generar_remito_pdf_bytes(
+                            remito_id, cliente_sel, fecha_venta_str[:16], forma_pago,
+                            df_nuevas_ventas, total_venta, df_lp, df_r
+                        )
+                    except Exception:
+                        pdf_fast = None
+
+                    st.session_state["ultimo_remito_pdf"] = {
+                        "id": remito_id,
+                        "cliente": cliente_sel,
+                        "total": total_venta,
+                        "unidades": total_unidades_cart,
+                        "bytes": pdf_fast
+                    }
+
                     # Forzar recarga del session_state para evitar rebote
                     st.session_state["ventas"] = load_data("ventas")
-                    
-                    st.success(f"✅ Venta registrada — **{remito_id}** — Total: $ {total_venta:,.2f}")
                     st.session_state["carrito"] = []
+                    st.session_state.pop("_aviso_borrador_recuperado", None)
+                    _guardar_carrito_activo([])
                     st.rerun()
 
     # 5.3. Reporte de Ganancias
@@ -461,6 +786,7 @@ def render_ventas_tab():
                     st.markdown("---")
                     
                     # Tabla de productos
+                    total_envases_hist = 0
                     for _, item in items_rem.iterrows():
                         prod_name = str(item.get('Producto', '—'))
                         prod_name_limpio = " ".join(prod_name.lower().split())
@@ -474,13 +800,18 @@ def render_ventas_tab():
                             if pd.notna(g_val) and float(g_val) > 0:
                                 gramaje = float(g_val)
                                 
-                        # Buscar Código de Barra
+                        # Buscar Código de Barra y PVP Sugerido
                         df_r_match = df_r[df_r['Nombre'].apply(lambda x: " ".join(str(x).lower().split())) == prod_name_limpio]
                         codigo_barra = ""
+                        pvp_sug_hist = 0.0
                         if not df_r_match.empty:
-                            c_val = df_r_match.iloc[0].get('Codigo', '')
+                            r_row = df_r_match.iloc[0]
+                            c_val = r_row.get('Codigo', '')
                             if pd.notna(c_val) and str(c_val).strip() != 'nan':
                                 codigo_barra = str(c_val).strip()
+                            pvp_sug_hist = _parse_float(r_row.get('PVP_Sugerido', 0))
+                            if pvp_sug_hist <= 0:
+                                pvp_sug_hist = _parse_float(r_row.get('Precio_Venta', 0))
                         if not codigo_barra:
                             codigo_barra = f"L {prod_name[:4].upper()}"
                             
@@ -488,24 +819,28 @@ def render_ventas_tab():
                         kg_totales = float(item['Cantidad_Vendida_KG'])
                         envases = int(round((kg_totales * 1000) / gramaje)) if gramaje > 0 else 0
                         if envases == 0: envases = 1
+                        total_envases_hist += envases
                         
-                        col_p, col_c, col_e, col_t = st.columns([3, 2, 1, 1])
+                        precio_item = _parse_float(item.get('Precio_Facturado_Cliente', item['Precio_Total']))
+                        p_unit_hist = precio_item / envases if envases > 0 else precio_item
+                        
+                        col_p, col_c, col_e, col_u, col_t = st.columns([2.6, 1.4, 0.9, 1.8, 1.1])
                         col_p.write(f"**{prod_name}**")
                         col_c.write(f"Cód: `{codigo_barra}`")
-                        col_e.write(f"{envases} un.")
-                        precio_item = item.get('Precio_Facturado_Cliente', item['Precio_Total'])
-                        col_t.write(f"${precio_item:,.2f}")
+                        col_e.write(f"**{envases} un.**")
+                        col_u.write(f"Unit: ${p_unit_hist:,.0f} *(PVP: ${pvp_sug_hist:,.0f})*")
+                        col_t.write(f"**${precio_item:,.2f}**")
                     
                     st.markdown("---")
                     
                     # Totales del remito (Nueva lógica 3 renglones)
                     if rem['Comision_Remito'] > 0:
-                        st.info(f"🧾 **Total Facturado al Cliente:** ${rem['Total_Facturado']:,.2f} &nbsp;&nbsp;|&nbsp;&nbsp; 🏭 **Ingreso RM:** ${rem['Total_Ingreso_RM']:,.2f} &nbsp;&nbsp;|&nbsp;&nbsp; 🤝 **Comisión Vendedor:** ${rem['Comision_Remito']:,.2f}")
+                        st.info(f"📦 **Total Envases:** {total_envases_hist} un. &nbsp;&nbsp;|&nbsp;&nbsp; 🧾 **Total Facturado al Cliente:** ${rem['Total_Facturado']:,.2f} &nbsp;&nbsp;|&nbsp;&nbsp; 🏭 **Ingreso RM:** ${rem['Total_Ingreso_RM']:,.2f} &nbsp;&nbsp;|&nbsp;&nbsp; 🤝 **Comisión Vendedor:** ${rem['Comision_Remito']:,.2f}")
                     else:
-                        st.info(f"🧾 **Total Facturado / Ingreso RM:** ${rem['Total_Facturado']:,.2f}")
+                        st.info(f"📦 **Total Envases:** {total_envases_hist} un. &nbsp;&nbsp;|&nbsp;&nbsp; 🧾 **Total Facturado / Ingreso RM:** ${rem['Total_Facturado']:,.2f}")
                         
                     col_tot1, col_tot2 = st.columns(2)
-                    col_tot1.metric("📦 Total KG", f"{rem['Kg_Total']:.3f} kg")
+                    col_tot1.metric("📦 Total KG / Unidades", f"{rem['Kg_Total']:.3f} kg ({total_envases_hist} un.)")
                     col_tot2.metric("📈 Ganancia Neta RM", f"${rem['Ganancia']:,.2f}")
                     
                     # Botones de acción
@@ -515,93 +850,10 @@ def render_ventas_tab():
                     if FPDF is not None:
                         if col_btn1.button("📥 Descargar Remito PDF", key=f"pdf_{rem_id}", use_container_width=True):
                             try:
-                                pdf = FPDF()
-                                pdf.add_page()
-                                pdf.set_auto_page_break(auto=True, margin=15)
-                                
-                                # Encabezado
-                                pdf.set_font('Helvetica', 'B', 14)
-                                pdf.cell(190, 8, _clean_pdf_text('Andrea Vanina Garcia'), ln=True, align='C')
-                                pdf.set_font('Helvetica', 'B', 11)
-                                pdf.cell(190, 6, _clean_pdf_text('Rojo Malbec - Sales & Blends de Especias y Tes'), ln=True, align='C')
-                                pdf.set_font('Helvetica', '', 10)
-                                pdf.cell(190, 5, _clean_pdf_text('CUIT: 27-28101369-1 | RNE: 04006325'), ln=True, align='C')
-                                pdf.cell(190, 5, _clean_pdf_text('Ruta 14 s/n, CP. 5885, Los Hornillos - Cordoba'), ln=True, align='C')
-                                pdf.ln(5)
-                                
-                                # Info remito
-                                pdf.set_font('Helvetica', 'B', 12)
-                                pdf.cell(190, 8, _clean_pdf_text(f'Remito: {rem_id}'), ln=True)
-                                pdf.set_font('Helvetica', '', 11)
-                                pdf.cell(95, 6, _clean_pdf_text(f'Cliente: {rem["Cliente"]}'))
-                                pdf.cell(95, 6, _clean_pdf_text(f'Fecha: {fecha_corta}'), ln=True)
-                                pdf.cell(95, 6, _clean_pdf_text(f'Forma de Pago: {rem["Forma_Pago"]}'))
-                                pdf.ln(8)
-                                
-                                # Tabla header (190 total width)
-                                pdf.set_font('Helvetica', 'B', 9)
-                                pdf.set_fill_color(200, 200, 200)
-                                pdf.cell(60, 8, 'Producto', 1, 0, 'C', True)
-                                pdf.cell(40, 8, 'Cod. Barra', 1, 0, 'C', True)
-                                pdf.cell(20, 8, 'Cant.', 1, 0, 'C', True)
-                                pdf.cell(30, 8, 'P. Unitario', 1, 0, 'C', True)
-                                pdf.cell(40, 8, 'Total', 1, 1, 'C', True)
-                                
-                                # Tabla body
-                                pdf.set_font('Helvetica', '', 9)
-                                for _, item in items_rem.iterrows():
-                                    prod_name = str(item.get('Producto', ''))
-                                    prod_name_limpio = " ".join(prod_name.lower().split())
-                                    
-                                    # Buscar Gramaje en df_lp para calcular envases
-                                    lote_prod = str(item.get('Lote_Produccion', ''))
-                                    df_lp_match = df_lp[df_lp['Lote_Produccion'] == lote_prod]
-                                    gramaje = 1000 # default a 1kg si no encuentra
-                                    if not df_lp_match.empty:
-                                        g_val = df_lp_match.iloc[0].get('Gramaje_Por_Envase', 0)
-                                        if pd.notna(g_val) and float(g_val) > 0:
-                                            gramaje = float(g_val)
-                                    
-                                    # Buscar Codigo de Barras en df_r
-                                    df_r_match = df_r[df_r['Nombre'].apply(lambda x: " ".join(str(x).lower().split())) == prod_name_limpio]
-                                    codigo_barra = ""
-                                    if not df_r_match.empty:
-                                        c_val = df_r_match.iloc[0].get('Codigo', '')
-                                        if pd.notna(c_val) and str(c_val).strip() != 'nan':
-                                            codigo_barra = str(c_val).strip()
-                                            
-                                    if not codigo_barra:
-                                        codigo_barra = f"L {prod_name[:4].upper()}" # Fallback
-                                    
-                                    # Calculos
-                                    kg_totales = float(item['Cantidad_Vendida_KG'])
-                                    envases = int(round((kg_totales * 1000) / gramaje)) if gramaje > 0 else 0
-                                    if envases == 0: envases = 1 # Fallback de seguridad
-                                    
-                                    total_importe = float(item.get('Precio_Facturado_Cliente', item['Precio_Total']))
-                                    p_unit = total_importe / envases
-                                    
-                                    pdf.cell(60, 7, _clean_pdf_text(prod_name[:30]), 1)
-                                    pdf.cell(40, 7, _clean_pdf_text(codigo_barra[:18]), 1, 0, 'C')
-                                    pdf.cell(20, 7, f"{envases} un", 1, 0, 'C')
-                                    pdf.cell(30, 7, f"$ {p_unit:,.2f}", 1, 0, 'R')
-                                    pdf.cell(40, 7, f"$ {total_importe:,.2f}", 1, 1, 'R')
-                                
-                                # Total
-                                pdf.set_font('Helvetica', 'B', 11)
-                                pdf.cell(150, 8, 'TOTAL', 1, 0, 'R')
-                                pdf.cell(40, 8, f"$ {rem['Total_Facturado']:,.2f}", 1, 1, 'R')
-                                pdf.ln(10)
-                                
-                                # Firma
-                                pdf.set_font('Helvetica', '', 9)
-                                pdf.cell(95, 6, '________________________')
-                                pdf.cell(95, 6, '________________________', ln=True)
-                                pdf.cell(95, 6, 'Firma Vendedor', 0, 0, 'C')
-                                pdf.cell(95, 6, 'Firma Cliente', 0, 1, 'C')
-                                
-                                pdf_output = pdf.output()
-                                pdf_bytes = bytes(pdf_output) if not isinstance(pdf_output, bytes) else pdf_output
+                                pdf_bytes = _generar_remito_pdf_bytes(
+                                    rem_id, rem["Cliente"], fecha_corta, rem["Forma_Pago"],
+                                    items_rem, rem["Total_Facturado"], df_lp, df_r
+                                )
                                 st.download_button(
                                     "⬇️ Descargar PDF",
                                     data=pdf_bytes,

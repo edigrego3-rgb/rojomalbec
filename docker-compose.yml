@@ -13,6 +13,7 @@ services:
     volumes:
       - ./apps/erp/.streamlit:/app/.streamlit:ro
       - ./claves:/app/claves:ro
+      - erp_data:/app/data
     networks:
       - rojomalbec_net
 
@@ -66,6 +67,7 @@ services:
       - rojomalbec_net
 
 volumes:
+  erp_data:
   caddy_data:
   caddy_config:
 
