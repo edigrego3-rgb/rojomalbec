@@ -43,6 +43,7 @@ MAP_CODIGOS_POS = {
     "espana profunda": "RM-BLE-ESP",
     "españa profunda": "RM-BLE-ESP",
     "dry hot honey": "RM-BLE-DRY",
+    "caldo de autor": "RM-BLE-CAL",
     "vital caldo": "RM-VIT-CAL",
     "vital italia": "RM-VIT-ITA",
     "vital india": "RM-VIT-IND",

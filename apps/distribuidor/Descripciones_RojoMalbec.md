@@ -626,21 +626,17 @@ Tip del blender: Calentar el vino con el blend a fuego muy lento (idealmente a 7
 
 ---
 
-## Vital Caldo 🍵
+## Caldo de Autor 🍲
 
-🍄 VITAL CALDO — Base Umami Sin Sodio Línea Vital · 0% Sodio · Rojo Malbec
+🍄 CALDO DE AUTOR — Fondo Umami de Huerta & Bosque · 0% Sal Agregada · Rojo Malbec
 
-¿Cansado de los caldos industriales llenos de sodio y químicos? Vital Caldo es un potenciador de sabor 100% natural y 0% sodio. Su secreto: levadura nutricional, hongos shiitake y hongos de pino que aportan umami real — ese sabor profundo  que hace que todo sepa mejor.
+Concentrado artesanal 100% vegetal y sin sal agregada, pensado como fondo de olla gourmet. Combina levadura nutricional, hongos shiitake, hongos de pino, tomate deshidratado, cebolla quemada, zanahoria, zapallo, puerro, alga kombu y bouquet garni para transformar sopas, arroces, guisos y risottos con umami profundo real.
 
-Ingredientes: Levadura nutricional, hongos shiitake, hongos de pino, cebolla, ajo, semillas de apio y perejil. Nada más. Sin sal, sin conservantes, sin aditivos.
+**🌿 Ingredientes:** Levadura nutricional, hongo shiitake, tomate, zanahoria, hongo de pino, cebolla, zapallo, ajo, arroz tostado, puerro, alga kombu, perejil, cebolla quemada, limón, jengibre, semillas de apio*, cúrcuma, pimienta negra, ácido cítrico, tomillo, ácido málico y laurel.
 
-Modo de uso: Espolvorear sobre vegetales al vapor, agregar a guisos, sopas, arroces o fondos. El calor activa el aroma del hongo de pino y los aceites del apio.
+Modo de uso: Disolver 1 cucharada sopera (10–15 g) por litro en olla con cocción y aceite. Ideal para sopas caseras, arroces, risottos, lentejas, polenta, purés y rellenos.
 
-Ideal para: Cocciones largas, fondos, guisos de legumbres, arroces, salteados de vegetales, platos con leche de coco.
-
-**🌿 Ingredientes:** Levadura Nutricional, Hongo Shitake (Tallos), Hongos de Pino, Cebolla en Escama, Ajo Granulado, Perejil, Zanahoria Deshidratada, Semillas de Apio, Cascara de Limon Deshidratada
-
-📦 Envase 50g · 100% natural · 0% sodio · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
+📦 Envase 50g · 0% Sal Agregada · Muy bajo en sodio · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
 
 ## Vital Italia 🇮🇹

@@ -133,6 +133,7 @@ CATALOGO_DESCRIPCIONES = {
     "blend kebab dip": "Marinado mediterraneo con menta y sumac. Para brochetas o salsas de yogurt frescas.",
     "blend kebab y dip": "Marinado mediterraneo con menta y sumac. Para brochetas o salsas de yogurt frescas.",
     "jerk jamaica": "Ritmo del Caribe. Rub intenso para carbon; ideal para pollo, cerdo y pescados al grill.",
+    "caldo de autor": "Fondo Umami de Huerta & Bosque (0% Sal Agregada). Shiitake, Hongo de Pino y Hierbas para sopas, arroces y guisos.",
     
     # === LINEA VITAL (0% Sodio) ===
     "vital caldo": "Puro Umami 0% Sodio. Concentrado de shiitake y levadura para sopas y arroces saludables.",

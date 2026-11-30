@@ -17,6 +17,7 @@ Este skill estandariza la producción gráfica de etiquetas circulares de autor 
 - **Encuadre Geométrico:** Dos aros concéntricos negros de trazo limpio:
   - Aro 1 (exterior): Margen perimetral fino.
   - Aro 2 (interior): Grosor más marcado, equidistante y concéntrico.
+- **PROHIBIDO poner "SIN TACC" o "SIN GLUTEN":** Ningún producto de Rojo Malbec posee ni tramitará certificación libre de gluten; jamás incluir la leyenda `SIN TACC` ni `SIN GLUTEN` en ninguna etiqueta frontal, trasera ni ficha sugerida.
 
 ---
 
