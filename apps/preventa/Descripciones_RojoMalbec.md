@@ -632,7 +632,7 @@ Tip del blender: Calentar el vino con el blend a fuego muy lento (idealmente a 7
 
 Concentrado artesanal 100% vegetal y sin sal agregada, pensado como fondo de olla gourmet. Combina levadura nutricional, hongos shiitake, hongos de pino, tomate deshidratado, cebolla quemada, zanahoria, zapallo, puerro, alga kombu y bouquet garni para transformar sopas, arroces, guisos y risottos con umami profundo real.
 
-**🌿 Ingredientes:** Levadura nutricional, hongo shiitake, tomate, zanahoria, hongo de pino, cebolla, zapallo, ajo, arroz tostado, puerro, alga kombu, perejil, cebolla quemada, limón, jengibre, semillas de apio*, cúrcuma, pimienta negra, ácido cítrico, tomillo, ácido málico y laurel.
+**🌿 Ingredientes:** Levadura nutricional, hongo shiitake, tomate, zanahoria, hongo de pino, cebolla, zapallo, ajo, arroz tostado, puerro, alga kombu, perejil, cebolla quemada, limón, jengibre, semillas de apio*, pimienta negra, ácido cítrico, tomillo, ácido málico y laurel.
 
 Modo de uso: Disolver 1 cucharada sopera (10–15 g) por litro en olla con cocción y aceite. Ideal para sopas caseras, arroces, risottos, lentejas, polenta, purés y rellenos.
 
