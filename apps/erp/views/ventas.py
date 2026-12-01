@@ -11,6 +11,7 @@ try:
 except ImportError:
     FPDF = None
 from modules.data_manager import get_df, save_data, load_data, append_data
+from modules.control_stock_visual import clasificar_familia_producto, clean_pdf_text as _clean_pdf_text
 
 def _get_borradores_path():
     """Devuelve la ruta persistente del archivo de borradores de ventas."""
@@ -70,27 +71,6 @@ def _parse_float(val, default=0.0):
         return float(str(val).replace(",", ".").strip())
     except Exception:
         return default
-
-def _clean_pdf_text(text):
-    """Limpia caracteres fuera de latin-1 (ej: ō, —, •, etc.) para compatibilidad con FPDF."""
-    if text is None:
-        return ""
-    s = str(text)
-    replacements = {
-        'ō': 'o', 'Ō': 'O',
-        'ū': 'u', 'Ū': 'U',
-        'ā': 'a', 'Ā': 'A',
-        'ē': 'e', 'Ē': 'E',
-        'ī': 'i', 'Ī': 'I',
-        '—': '-', '–': '-', '―': '-',
-        '•': '*', '▸': '>', '►': '>',
-        '…': '...',
-        '’': "'", '‘': "'", '`': "'",
-        '“': '"', '”': '"', '«': '"', '»': '"',
-    }
-    for k, v in replacements.items():
-        s = s.replace(k, v)
-    return s.encode('latin-1', 'replace').decode('latin-1')
 
 def _generar_remito_pdf_bytes(rem_id, cliente, fecha_corta, forma_pago, items_rem, total_facturado, df_lp, df_r):
     """Genera los bytes del PDF del Remito incluyendo P. Unitario, PVP Sugerido unitario y Cantidad Total."""
@@ -244,6 +224,7 @@ def _buscar_receta_por_texto(fragmento, df_r):
         ("sal malbec", "sal al malbec"),
         ("ajo a las hierbas", "ajo a las hierbas gourmet"),
         ("ajo y hierbas", "ajo a las hierbas gourmet"),
+        ("caldo", "caldo de autor"),
         ("colombo", "curry colombo"),
         ("nanami", "nanami togarashi"),
         ("togarashi", "nanami togarashi"),
@@ -440,15 +421,9 @@ def _armar_item_carrito_desde_producto(nombre_receta, cantidad_envases, df_lp, d
     return item_carrito, aviso_stock
 
 def _detectar_familia_venta(nombre_producto):
-    """Clasifica el producto en el orden pedido: 1º Sales, 2º Blends, 3º Pimientas, 4º Tés."""
-    n = _norm_txt(nombre_producto)
-    if n.startswith("sal ") or " sal " in f" {n} ":
-        return 1, "🧂 Sales"
-    if "pimienta" in n:
-        return 3, "🌶️ Pimientas"
-    if n.startswith("te ") or " te " in f" {n} " or "rooibos" in n or "karak" in n or "puerh" in n or "zoco" in n:
-        return 4, "🍵 Tés"
-    return 2, "🌿 Blends"
+    """Clasifica el producto reutilizando la regla común en 1º Sales, 2º Blends, 3º Pimientas, 4º Tés."""
+    fam_ord, _, fam_emoji = clasificar_familia_producto(nombre_producto)
+    return fam_ord, fam_emoji
 
 def render_ventas_tab():
     st.subheader("💰 Módulo de Ventas, Ganancias y Costo por Kilo")

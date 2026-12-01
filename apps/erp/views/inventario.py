@@ -1,8 +1,15 @@
 
 # views/inventario.py
+from datetime import datetime
 import streamlit as st
 import pandas as pd
 from modules.data_manager import get_df, save_data
+from modules.control_stock_visual import (
+    construir_tabla_control_stock,
+    generar_excel_control_stock,
+    generar_html_celular_control_stock,
+    generar_pdf_control_stock,
+)
 
 def render_inventario_tab():
     st.subheader("📦 Inventario de Productos Terminados")
@@ -11,26 +18,133 @@ def render_inventario_tab():
     df_v = get_df("ventas")
     df_r = get_df("recetas")
     
-    if df_lp.empty:
-        st.info("No hay lotes de producción registrados. Vaya a la Pestaña 3 para producir.")
-        return
-    
     # Asegurar que las columnas de envases existan (para lotes antiguos)
-    if "Cantidad_Envases" not in df_lp.columns:
-        df_lp["Cantidad_Envases"] = 0.0
-    if "Gramaje_Por_Envase" not in df_lp.columns:
-        df_lp["Gramaje_Por_Envase"] = 0.0
+    if not df_lp.empty:
+        if "Cantidad_Envases" not in df_lp.columns:
+            df_lp["Cantidad_Envases"] = 0.0
+        if "Gramaje_Por_Envase" not in df_lp.columns:
+            df_lp["Gramaje_Por_Envase"] = 0.0
+        df_lp["Cantidad_Envases"] = pd.to_numeric(df_lp["Cantidad_Envases"], errors='coerce').fillna(0)
+        df_lp["Gramaje_Por_Envase"] = pd.to_numeric(df_lp["Gramaje_Por_Envase"], errors='coerce').fillna(0)
     
-    # Llenar NaN con 0
-    df_lp["Cantidad_Envases"] = pd.to_numeric(df_lp["Cantidad_Envases"], errors='coerce').fillna(0)
-    df_lp["Gramaje_Por_Envase"] = pd.to_numeric(df_lp["Gramaje_Por_Envase"], errors='coerce').fillna(0)
-    
-    tab_resumen, tab_detalle, tab_trazabilidad, tab_editar = st.tabs([
+    tab_visual, tab_resumen, tab_detalle, tab_trazabilidad, tab_editar = st.tabs([
+        "📱 Control Visual (Celular)",
         "📊 Resumen por Producto", 
         "📋 Detalle por Lote", 
         "🔍 Trazabilidad ANMAT",
         "✏️ Completar Lotes Antiguos"
     ])
+
+    # =============================================
+    # TAB 0: CONTROL VISUAL Y PLANILLA PARA CELULAR
+    # =============================================
+    with tab_visual:
+        st.markdown("### 📱 Planilla de Control Visual y Conteo en Estante")
+        st.caption("Descargá la planilla en tu celular para recorrer los estantes y anotar la cantidad envasada real de cada producto.")
+
+        df_ctrl = construir_tabla_control_stock(df_r, df_lp, df_v)
+        if df_ctrl.empty:
+            st.info("No hay productos activos en Recetas para controlar.")
+        else:
+            fecha_hoy = datetime.now().strftime("%d/%m/%Y %H:%M")
+            fecha_slug = datetime.now().strftime("%Y%m%d")
+
+            c1, c2, c3, c4 = st.columns(4)
+            n_tot = len(df_ctrl)
+            n_ok = int((df_ctrl["Stock_ERP_Envases"] >= 10).sum())
+            n_bajo = int(((df_ctrl["Stock_ERP_Envases"] > 0) & (df_ctrl["Stock_ERP_Envases"] < 10)).sum())
+            n_cero = int((df_ctrl["Stock_ERP_Envases"] <= 0).sum())
+            c1.metric("🏷️ Productos Activos", n_tot)
+            c2.metric("🟢 Stock OK (≥10)", n_ok)
+            c3.metric("🟡 Stock Bajo (1-9)", n_bajo)
+            c4.metric("🔴 Sin Stock (0)", n_cero)
+
+            # Botones de descarga móvil / Excel / PDF
+            st.markdown("#### ⬇️ Descargar Planilla para el Celular o Depósito")
+            dl1, dl2, dl3 = st.columns(3)
+
+            html_bytes = generar_html_celular_control_stock(df_ctrl, fecha_hoy)
+            dl1.download_button(
+                label="📱 App Celular Táctil (.html)",
+                data=html_bytes,
+                file_name=f"Control_Stock_Celular_RojoMalbec_{fecha_slug}.html",
+                mime="text/html",
+                type="primary",
+                use_container_width=True,
+                help="Abrila en Chrome/Safari del celular sin internet: botones +/- gigantes, guarda sola y envía el conteo por WhatsApp."
+            )
+
+            xlsx_bytes = generar_excel_control_stock(df_ctrl, fecha_hoy)
+            if xlsx_bytes:
+                dl2.download_button(
+                    label="📊 Planilla Excel (.xlsx)",
+                    data=xlsx_bytes,
+                    file_name=f"Control_Stock_Visual_RojoMalbec_{fecha_slug}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    help="Ideal para abrir en Excel o Google Sheets del celular con columna amarilla editable y diferencia automática."
+                )
+
+            pdf_bytes = generar_pdf_control_stock(df_ctrl, fecha_hoy)
+            if pdf_bytes:
+                dl3.download_button(
+                    label="📄 Hoja A4 Imprimir (.pdf)",
+                    data=pdf_bytes,
+                    file_name=f"Control_Stock_Imprimir_RojoMalbec_{fecha_slug}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    help="Planilla A4 ordenada por familia con recuadros grandes para anotar a mano."
+                )
+
+            st.divider()
+
+            # Filtros visuales en pantalla
+            fc1, fc2, fc3 = st.columns([2, 1.4, 1.4])
+            busqueda = fc1.text_input("🔍 Buscar producto o código", "", key="ctrl_visual_q")
+            fam_sel = fc2.selectbox(
+                "Familia",
+                ["🏠 Todas", "🧂 Sales", "🌿 Blends", "🌶️ Pimientas", "🍵 Tés"],
+                key="ctrl_visual_fam",
+            )
+            est_sel = fc3.selectbox(
+                "Estado Stock ERP",
+                ["Todos", "🔴 Sin Stock", "🟡 Bajo (<10)", "🟢 OK"],
+                key="ctrl_visual_est",
+            )
+
+            df_ver = df_ctrl.copy()
+            if busqueda.strip():
+                q_low = busqueda.strip().lower()
+                df_ver = df_ver[
+                    df_ver["Producto"].str.lower().str.contains(q_low, na=False)
+                    | df_ver["Codigo"].str.lower().str.contains(q_low, na=False)
+                ]
+            if fam_sel != "🏠 Todas":
+                df_ver = df_ver[df_ver["Familia"] == fam_sel]
+            if est_sel != "Todos":
+                df_ver = df_ver[df_ver["Estado"] == est_sel]
+
+            cols_vista = ["Familia", "Codigo", "Producto", "Gramaje_g", "Stock_ERP_Envases", "Estado", "Lotes_ERP"]
+            st.dataframe(
+                df_ver[cols_vista],
+                use_container_width=True,
+                hide_index=True,
+                height=520,
+                column_config={
+                    "Familia": "Familia",
+                    "Codigo": "Código",
+                    "Producto": "Producto",
+                    "Gramaje_g": st.column_config.NumberColumn("Envase (g)", format="%d g"),
+                    "Stock_ERP_Envases": st.column_config.NumberColumn("Stock ERP (Env.)", format="%d env"),
+                    "Estado": "Semáforo",
+                    "Lotes_ERP": "Lotes Activos",
+                },
+            )
+
+    if df_lp.empty:
+        with tab_resumen:
+            st.info("No hay lotes de producción registrados. Vaya a Producción para cargar un lote.")
+        return
     
     # =============================================
     # TAB 1: RESUMEN POR PRODUCTO
