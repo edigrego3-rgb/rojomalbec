@@ -163,7 +163,8 @@ def construir_tabla_control_stock(df_r, df_lp, df_v):
 def parsear_csv_conteo_celular(raw_bytes, df_ctrl):
     """
     Lee el archivo CSV exportado desde la Web-App del celular (separado por ';' o ',')
-    y devuelve ({id_receta: conteo_real_int}, cantidad_leida, errores).
+    y devuelve ({id_receta: {"envases": int, "granel_g": int, "total_env": int}}, cantidad_leida, errores).
+    Mantiene retrocompatibilidad con CSVs antiguos que solo traían Conteo_Real.
     """
     import csv
     from modules.data_manager import normalizar_nombre_clave
@@ -189,18 +190,23 @@ def parsear_csv_conteo_celular(raw_bytes, df_ctrl):
     col_id = fields_map.get("id_receta")
     col_cod = fields_map.get("codigo")
     col_prod = fields_map.get("producto")
+    col_env = fields_map.get("envases_armados") or fields_map.get("envases")
+    col_gran = fields_map.get("granel_g") or fields_map.get("granel")
     col_real = fields_map.get("conteo_real") or fields_map.get("cant_envasada_real") or fields_map.get("real")
-    if not col_real:
-        return {}, 0, "No se encontró la columna 'Conteo_Real' en el archivo."
+    if not col_real and not col_env and not col_gran:
+        return {}, 0, "No se encontró ninguna columna de conteo ('Conteo_Real', 'Envases_Armados' o 'Granel_g')."
 
     by_id = set()
     by_cod = {}
     by_nom = {}
+    gram_by_id = {}
     if df_ctrl is not None and not df_ctrl.empty:
         for _, r in df_ctrl.iterrows():
             rid = str(r["Id_Receta"]).strip()
             if rid:
                 by_id.add(rid)
+                g_val = _to_float(r.get("Gramaje_g", 100.0), 100.0)
+                gram_by_id[rid] = g_val if g_val > 0 else 100.0
             c_norm = _norm_txt(r.get("Codigo", ""))
             p_norm = normalizar_nombre_clave(r.get("Producto", ""))
             if c_norm and c_norm not in by_cod:
@@ -210,10 +216,15 @@ def parsear_csv_conteo_celular(raw_bytes, df_ctrl):
 
     conteos = {}
     for row in reader:
-        val_raw = row.get(col_real, "")
-        if val_raw is None or str(val_raw).strip() == "":
+        raw_env = row.get(col_env, "") if col_env else ""
+        raw_gran = row.get(col_gran, "") if col_gran else ""
+        raw_real = row.get(col_real, "") if col_real else ""
+
+        tiene_env_gran = (str(raw_env or "").strip() != "" or str(raw_gran or "").strip() != "")
+        tiene_real = str(raw_real or "").strip() != ""
+        if not tiene_env_gran and not tiene_real:
             continue
-        cant_val = int(round(max(0.0, _to_float(val_raw, 0.0))))
+
         rid = None
         if col_id:
             cand_id = str(row.get(col_id, "")).strip()
@@ -223,16 +234,32 @@ def parsear_csv_conteo_celular(raw_bytes, df_ctrl):
             rid = by_nom.get(normalizar_nombre_clave(row.get(col_prod, "")))
         if not rid and col_cod:
             rid = by_cod.get(_norm_txt(row.get(col_cod, "")))
-        if rid:
-            conteos[rid] = cant_val
+        if not rid:
+            continue
+
+        gram_eff = gram_by_id.get(rid, 100.0)
+        if tiene_env_gran:
+            env_arm = int(round(max(0.0, _to_float(raw_env, 0.0))))
+            granel_g = int(round(max(0.0, _to_float(raw_gran, 0.0))))
+            total_env = int(round(((env_arm * gram_eff) + granel_g) / gram_eff))
+        else:
+            env_arm = int(round(max(0.0, _to_float(raw_real, 0.0))))
+            granel_g = 0
+            total_env = env_arm
+
+        conteos[rid] = {
+            "envases": env_arm,
+            "granel_g": granel_g,
+            "total_env": total_env,
+        }
 
     return conteos, len(conteos), None
 
 
 def construir_tabla_nivelacion(df_ctrl, conteos_map=None):
     """
-    Construye la tabla base para comparar el conteo físico (CSV celular o edición
-    manual) contra el Stock ERP y calcular faltantes o sobrantes por producto.
+    Construye la tabla base para comparar el conteo físico (Envases Armados + Granel en g)
+    contra el Stock ERP y calcular faltantes o sobrantes en envases equivalentes.
     """
     if df_ctrl is None or df_ctrl.empty:
         return pd.DataFrame()
@@ -242,17 +269,36 @@ def construir_tabla_nivelacion(df_ctrl, conteos_map=None):
     for _, row in df_ctrl.iterrows():
         rid = str(row.get("Id_Receta", "")).strip()
         stock_erp = int(_to_float(row.get("Stock_ERP_Envases", 0), 0))
+        gram_g = int(_to_float(row.get("Gramaje_g", 0), 0))
+        gram_eff = gram_g if gram_g > 0 else 100
+
         contado_csv = rid in conteos_map
-        conteo_real = int(conteos_map[rid]) if contado_csv else stock_erp
+        if contado_csv:
+            val_csv = conteos_map[rid]
+            if isinstance(val_csv, dict):
+                env_arm = int(max(0, _to_float(val_csv.get("envases", 0), 0)))
+                granel_g = int(max(0, _to_float(val_csv.get("granel_g", 0), 0)))
+                conteo_real = int(round(((env_arm * gram_eff) + granel_g) / gram_eff))
+            else:
+                env_arm = int(max(0, _to_float(val_csv, stock_erp)))
+                granel_g = 0
+                conteo_real = env_arm
+        else:
+            env_arm = stock_erp
+            granel_g = 0
+            conteo_real = stock_erp
+
         filas.append({
             "Id_Receta": rid,
             "Familia": str(row.get("Familia", "")),
             "Codigo": str(row.get("Codigo", "")),
             "Producto": str(row.get("Producto", "")),
-            "Gramaje_g": int(_to_float(row.get("Gramaje_g", 0), 0)),
+            "Gramaje_g": gram_g,
             "Precio_Venta": round(_to_float(row.get("Precio_Venta", 0.0), 0.0), 2),
             "Costo_KG_Ref": round(_to_float(row.get("Costo_KG_Ref", 0.0), 0.0), 2),
             "Stock_ERP": stock_erp,
+            "Envases_Armados": env_arm,
+            "Granel_g": granel_g,
             "Conteo_Real": conteo_real,
             "Diferencia": conteo_real - stock_erp,
             "Origen": "📱 CSV Celular" if contado_csv else "ERP actual",
@@ -337,15 +383,15 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
     b_input = Border(left=med, right=med, top=thin, bottom=thin)
 
     # Banner superior
-    ws.merge_cells("A1:G1")
-    ws["A1"] = f"ROJO MALBEC · CONTROL VISUAL DE STOCK ENVASADO ({fecha_str})"
+    ws.merge_cells("A1:I1")
+    ws["A1"] = f"ROJO MALBEC · CONTROL VISUAL DE STOCK (ENVASES + GRANEL) ({fecha_str})"
     ws["A1"].font = f_title
     ws["A1"].fill = fill_burgundy
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 28
 
-    ws.merge_cells("A2:G2")
-    ws["A2"] = "Completá únicamente la columna amarilla 'Cant. Envasada Real'. La diferencia se calcula sola."
+    ws.merge_cells("A2:I2")
+    ws["A2"] = "Completá las columnas amarillas 'Env. Armados' y/o 'Granel (g)'. El total equivalente y la diferencia se calculan solos."
     ws["A2"].font = f_sub
     ws["A2"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[2].height = 18
@@ -353,7 +399,8 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
     # Encabezados tabla (fila 5)
     headers = [
         "Código", "Producto", "Envase (g)",
-        "Stock ERP (Env.)", "Cant. Envasada Real", "Diferencia", "Estado ERP / Lotes"
+        "Stock ERP (Env.)", "Env. Armados", "Granel (g)",
+        "Total Real (Env.)", "Diferencia", "Estado ERP / Lotes"
     ]
     row_hdr = 5
     ws.row_dimensions[row_hdr].height = 24
@@ -372,7 +419,7 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
         for fam_ord in sorted(df_ctrl["Orden_Familia"].unique()):
             sub = df_ctrl[df_ctrl["Orden_Familia"] == fam_ord]
             fam_title = sub["Familia"].iloc[0]
-            ws.merge_cells(start_row=cur_row, start_column=1, end_row=cur_row, end_column=7)
+            ws.merge_cells(start_row=cur_row, start_column=1, end_row=cur_row, end_column=9)
             fc = ws.cell(row=cur_row, column=1, value=f"{fam_title.upper()} ({len(sub)} productos)")
             fc.font = f_fam
             fc.fill = fill_fam
@@ -391,14 +438,20 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
                 c_nom = ws.cell(row=cur_row, column=2, value=item["Producto"])
                 c_gram = ws.cell(row=cur_row, column=3, value=int(item["Gramaje_g"]) if item["Gramaje_g"] > 0 else "")
                 c_erp = ws.cell(row=cur_row, column=4, value=int(item["Stock_ERP_Envases"]))
-                c_real = ws.cell(row=cur_row, column=5, value=None)
-                c_dif = ws.cell(row=cur_row, column=6, value=f'=IF(E{cur_row}="","",E{cur_row}-D{cur_row})')
-                c_nota = ws.cell(row=cur_row, column=7, value=f"{item['Estado']} | {item['Lotes_ERP']}")
+                c_arm = ws.cell(row=cur_row, column=5, value=None)
+                c_gran = ws.cell(row=cur_row, column=6, value=None)
+                c_real = ws.cell(
+                    row=cur_row,
+                    column=7,
+                    value=f'=IF(AND(E{cur_row}="",F{cur_row}=""),"",ROUND((IF(ISNUMBER(E{cur_row}),E{cur_row},0)*IF(C{cur_row}>0,C{cur_row},100)+IF(ISNUMBER(F{cur_row}),F{cur_row},0))/IF(C{cur_row}>0,C{cur_row},100),0))',
+                )
+                c_dif = ws.cell(row=cur_row, column=8, value=f'=IF(G{cur_row}="","",G{cur_row}-D{cur_row})')
+                c_nota = ws.cell(row=cur_row, column=9, value=f"{item['Estado']} | {item['Lotes_ERP']}")
 
-                for col_i, cell in enumerate([c_cod, c_nom, c_gram, c_erp, c_real, c_dif, c_nota], start=1):
+                for col_i, cell in enumerate([c_cod, c_nom, c_gram, c_erp, c_arm, c_gran, c_real, c_dif, c_nota], start=1):
                     cell.border = b_cell
-                    cell.font = f_data_b if col_i in (2, 4, 6) else f_data
-                    if col_i == 5:
+                    cell.font = f_data_b if col_i in (2, 4, 7, 8) else f_data
+                    if col_i in (5, 6):
                         cell.fill = fill_input
                         cell.font = f_input
                         cell.border = b_input
@@ -412,12 +465,14 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
                     elif row_bg.fill_type:
                         cell.fill = row_bg
 
-                    if col_i in (1, 3, 4, 5, 6):
+                    if col_i in (1, 3, 4, 5, 6, 7, 8):
                         cell.alignment = Alignment(horizontal="center", vertical="center")
                     else:
                         cell.alignment = Alignment(horizontal="left", vertical="center")
 
                 c_erp.number_format = "#,##0"
+                c_arm.number_format = "#,##0"
+                c_gran.number_format = "#,##0"
                 c_real.number_format = "#,##0"
                 c_dif.number_format = "+#,##0;-#,##0;0"
                 cur_row += 1
@@ -427,7 +482,7 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
         kpis = [
             ("A3", "Productos Activos", "B3", f"{len(df_ctrl)}"),
             ("C3", "Total Envases ERP", "D3", f"=SUM(D{first_data_row}:D{last_data_row})"),
-            ("E3", "Total Contado Celular", "F3", f"=SUM(E{first_data_row}:E{last_data_row})"),
+            ("E3", "Total Real (Env. Eq.)", "G3", f"=SUM(G{first_data_row}:G{last_data_row})"),
         ]
         ws.row_dimensions[3].height = 24
         for lc, lt, vc, vt in kpis:
@@ -440,18 +495,21 @@ def generar_excel_control_stock(df_ctrl, fecha_str=None):
             ws[vc].fill = fill_kpi
             ws[vc].alignment = Alignment(horizontal="center", vertical="center")
             ws[vc].number_format = "#,##0"
-        ws["G3"] = "🔴 0 env  🟡 1-9 env  🟢 ≥10 env"
-        ws["G3"].font = f_kpi_lbl
-        ws["G3"].fill = fill_kpi
-        ws["G3"].alignment = Alignment(horizontal="center", vertical="center")
+        ws["F3"] = ""
+        ws["F3"].fill = fill_kpi
+        ws.merge_cells("H3:I3")
+        ws["H3"] = "🔴 0 env  🟡 1-9 env  🟢 ≥10 env"
+        ws["H3"].font = f_kpi_lbl
+        ws["H3"].fill = fill_kpi
+        ws["H3"].alignment = Alignment(horizontal="center", vertical="center")
 
         # Formato condicional para columna Diferencia
-        rng_dif = f"F{first_data_row}:F{last_data_row}"
+        rng_dif = f"H{first_data_row}:H{last_data_row}"
         ws.conditional_formatting.add(rng_dif, CellIsRule(operator="lessThan", formula=["0"], fill=fill_zero, font=Font(bold=True, color="991B1B")))
         ws.conditional_formatting.add(rng_dif, CellIsRule(operator="greaterThan", formula=["0"], fill=fill_ok, font=Font(bold=True, color="166534")))
 
     ws.freeze_panes = "A6"
-    widths = {1: 11, 2: 34, 3: 11, 4: 16, 5: 20, 6: 13, 7: 38}
+    widths = {1: 11, 2: 32, 3: 11, 4: 15, 5: 15, 6: 13, 7: 16, 8: 12, 9: 36}
     for col_i, w in widths.items():
         ws.column_dimensions[openpyxl.utils.get_column_letter(col_i)].width = w
 
@@ -488,11 +546,12 @@ def generar_pdf_control_stock(df_ctrl, fecha_str=None):
         pdf.set_fill_color(125, 30, 46)
         pdf.set_text_color(255, 255, 255)
         pdf.cell(20, 7, "Codigo", 1, 0, "C", True)
-        pdf.cell(72, 7, "Producto", 1, 0, "L", True)
-        pdf.cell(16, 7, "Envase", 1, 0, "C", True)
-        pdf.cell(24, 7, "ERP (Env.)", 1, 0, "C", True)
-        pdf.cell(30, 7, "Conteo Real", 1, 0, "C", True)
-        pdf.cell(28, 7, "Observaciones", 1, 1, "C", True)
+        pdf.cell(66, 7, "Producto", 1, 0, "L", True)
+        pdf.cell(14, 7, "Env.", 1, 0, "C", True)
+        pdf.cell(22, 7, "ERP (Env.)", 1, 0, "C", True)
+        pdf.cell(22, 7, "Armados", 1, 0, "C", True)
+        pdf.cell(24, 7, "Granel (g)", 1, 0, "C", True)
+        pdf.cell(22, 7, "Obs.", 1, 1, "C", True)
         pdf.set_text_color(0, 0, 0)
 
     _draw_table_hdr()
@@ -520,11 +579,12 @@ def generar_pdf_control_stock(df_ctrl, fecha_str=None):
                 stock_env = int(item["Stock_ERP_Envases"])
                 gram_str = f"{int(item['Gramaje_g'])} g" if item["Gramaje_g"] > 0 else "-"
                 pdf.cell(20, 6.8, clean_pdf_text(item["Codigo"])[:10], 1, 0, "C")
-                pdf.cell(72, 6.8, clean_pdf_text(item["Producto"])[:40], 1, 0, "L")
-                pdf.cell(16, 6.8, clean_pdf_text(gram_str), 1, 0, "C")
-                pdf.cell(24, 6.8, str(stock_env), 1, 0, "C")
-                pdf.cell(30, 6.8, "", 1, 0, "C")
-                pdf.cell(28, 6.8, "", 1, 1, "C")
+                pdf.cell(66, 6.8, clean_pdf_text(item["Producto"])[:36], 1, 0, "L")
+                pdf.cell(14, 6.8, clean_pdf_text(gram_str), 1, 0, "C")
+                pdf.cell(22, 6.8, str(stock_env), 1, 0, "C")
+                pdf.cell(22, 6.8, "", 1, 0, "C")
+                pdf.cell(24, 6.8, "", 1, 0, "C")
+                pdf.cell(22, 6.8, "", 1, 1, "C")
 
     raw = pdf.output()
     return bytes(raw) if isinstance(raw, (bytearray, bytes)) else raw.encode("latin-1")
@@ -674,6 +734,20 @@ def generar_html_celular_control_stock(df_ctrl, fecha_str=None):
     color: #111827; background: #fffdf5; outline: none;
   }}
   .qty-inp:focus {{ border-color: var(--wine); background: #fff; }}
+  .c-subrow-lbl {{ font-size: 11px; font-weight: 700; color: #6b7280; margin-top: 8px; margin-bottom: -4px; }}
+  .g-row {{
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e5e7eb;
+  }}
+  .g-lbl {{ font-size: 12.5px; font-weight: 700; color: #374151; white-space: nowrap; }}
+  .g-inp {{
+    flex: 1; min-width: 82px; height: 40px;
+    border: 2px solid #cbd5e1; border-radius: 10px;
+    text-align: center; font-size: 17px; font-weight: 800;
+    color: #111827; background: #f8fafc; outline: none; padding: 0 8px;
+  }}
+  .g-inp:focus {{ border-color: var(--wine); background: #fff; }}
+  .g-eqv {{ font-size: 12px; font-weight: 700; color: var(--wine); min-width: 68px; text-align: right; }}
   .c-foot {{
     display: flex; justify-content: space-between; align-items: center;
     margin-top: 6px; font-size: 12px; min-height: 16px;
@@ -751,16 +825,47 @@ def generar_html_celular_control_stock(df_ctrl, fecha_str=None):
 <script>
 const ITEMS = {payload_json};
 const STORAGE_KEY = "rojomalbec_conteo_visual_v1";
+const STORAGE_KEY_BULK = "rojomalbec_conteo_granel_v1";
 let counts = {{}};
+let bulk = {{}};
 try {{
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved) counts = JSON.parse(saved) || {{}};
 }} catch(e) {{ counts = {{}}; }}
+try {{
+  const savedB = localStorage.getItem(STORAGE_KEY_BULK);
+  if (savedB) bulk = JSON.parse(savedB) || {{}};
+}} catch(e) {{ bulk = {{}}; }}
 
 let activeFilter = "ALL";
 
+function isCounted(id) {{
+  return counts[id] !== undefined || bulk[id] !== undefined;
+}}
+
+function getGramEff(item) {{
+  return item && item.gram > 0 ? item.gram : 100;
+}}
+
+function getParts(id) {{
+  const env = counts[id] !== undefined ? (parseInt(counts[id], 10) || 0) : 0;
+  const grn = bulk[id] !== undefined ? (parseInt(bulk[id], 10) || 0) : 0;
+  return {{ env, grn }};
+}}
+
+function getTotalEnv(item) {{
+  const {{ env, grn }} = getParts(item.id);
+  const gramEff = getGramEff(item);
+  return Math.round(((env * gramEff) + grn) / gramEff);
+}}
+
+function fmtNum(n) {{
+  return Number(n || 0).toLocaleString("es-AR");
+}}
+
 function saveCounts() {{
   try {{ localStorage.setItem(STORAGE_KEY, JSON.stringify(counts)); }} catch(e) {{}}
+  try {{ localStorage.setItem(STORAGE_KEY_BULK, JSON.stringify(bulk)); }} catch(e) {{}}
   updateKpis();
 }}
 
@@ -783,8 +888,11 @@ function stepQty(id, delta) {{
 
 function setExactErp(id, erpVal) {{
   counts[id] = erpVal;
+  delete bulk[id];
   const inp = document.getElementById("inp_" + id);
   if (inp) inp.value = erpVal;
+  const grnInp = document.getElementById("grn_" + id);
+  if (grnInp) grnInp.value = "";
   saveCounts();
   refreshCardVisual(id);
 }}
@@ -800,27 +908,51 @@ function onTypeQty(id, val) {{
   refreshCardVisual(id);
 }}
 
+function onTypeGranel(id, val) {{
+  if (val === "" || val === null) {{
+    delete bulk[id];
+  }} else {{
+    const n = parseInt(val, 10);
+    bulk[id] = isNaN(n) ? 0 : Math.max(0, n);
+  }}
+  saveCounts();
+  refreshCardVisual(id);
+}}
+
 function refreshCardVisual(id) {{
   const item = ITEMS.find(x => x.id === id);
   const card = document.getElementById("card_" + id);
   const foot = document.getElementById("dif_" + id);
+  const geq = document.getElementById("geq_" + id);
   if (!item || !card || !foot) return;
+
+  const gramEff = getGramEff(item);
+  const {{ env, grn }} = getParts(id);
+  if (geq) {{
+    const eqGr = Math.round(grn / gramEff);
+    geq.textContent = grn > 0 ? `+${{eqGr}} env` : "";
+  }}
+
   card.classList.remove("counted", "diff-neg", "diff-pos");
-  if (counts[id] === undefined) {{
-    foot.innerHTML = "<span style='color:#9ca3af'>Sin contar</span>";
+  if (!isCounted(id)) {{
+    foot.innerHTML = "<span style='color:#9ca3af'>Sin contar (frascos ni granel)</span>";
     return;
   }}
-  const real = parseInt(counts[id], 10);
+
+  const real = getTotalEnv(item);
+  const totalGr = (env * gramEff) + grn;
   const dif = real - item.erp;
+  const resumen = grn > 0 ? `📦 ${{env}} + ⚖️ ${{fmtNum(grn)}}g = <b>${{real}} env</b> · ` : "";
+
   if (dif === 0) {{
     card.classList.add("counted");
-    foot.innerHTML = "<span class='dif-tag dif-ok'>✅ Coincide exacto con ERP</span>";
+    foot.innerHTML = `<span class='dif-tag dif-ok'>${{resumen}}✅ Coincide con ERP (${{fmtNum(totalGr)}} g)</span>`;
   }} else if (dif < 0) {{
     card.classList.add("counted", "diff-neg");
-    foot.innerHTML = `<span class='dif-tag dif-neg'>📉 Faltan ${{Math.abs(dif)}} env. vs ERP</span>`;
+    foot.innerHTML = `<span class='dif-tag dif-neg'>${{resumen}}📉 Faltan ${{Math.abs(dif)}} env vs ERP</span>`;
   }} else {{
     card.classList.add("counted", "diff-pos");
-    foot.innerHTML = `<span class='dif-tag dif-pos'>📈 Sobran +${{dif}} env. vs ERP</span>`;
+    foot.innerHTML = `<span class='dif-tag dif-pos'>${{resumen}}📈 Sobran +${{dif}} env vs ERP</span>`;
   }}
 }}
 
@@ -830,9 +962,9 @@ function updateKpis() {{
   let totalErp = 0;
   ITEMS.forEach(x => {{
     totalErp += x.erp;
-    if (counts[x.id] !== undefined) {{
+    if (isCounted(x.id)) {{
       countedN += 1;
-      totalReal += parseInt(counts[x.id], 10) || 0;
+      totalReal += getTotalEnv(x);
     }}
   }});
   document.getElementById("kpiCounted").textContent = `${{countedN}} / ${{ITEMS.length}}`;
@@ -849,8 +981,8 @@ function renderList() {{
   const container = document.getElementById("productList");
   const filtered = ITEMS.filter(x => {{
     if (q && !norm(x.nom).includes(q) && !norm(x.cod).includes(q)) return false;
-    if (activeFilter === "PENDING") return counts[x.id] === undefined;
-    if (activeFilter === "DIFF") return counts[x.id] !== undefined && parseInt(counts[x.id], 10) !== x.erp;
+    if (activeFilter === "PENDING") return !isCounted(x.id);
+    if (activeFilter === "DIFF") return isCounted(x.id) && getTotalEnv(x) !== x.erp;
     if (["1","2","3","4"].includes(activeFilter)) return String(x.famOrd) === activeFilter;
     return true;
   }});
@@ -870,7 +1002,10 @@ function renderList() {{
     }}
     const badgeClass = x.erp <= 0 ? "b-zero" : (x.erp < 10 ? "b-low" : "b-ok");
     const valStr = counts[x.id] !== undefined ? counts[x.id] : "";
+    const grnStr = bulk[x.id] !== undefined ? bulk[x.id] : "";
+    const gramEff = getGramEff(x);
     const gramTxt = x.gram > 0 ? `${{x.gram}} g` : "-";
+    const erpGramsTxt = x.erp > 0 ? ` (${{fmtNum(x.erp * gramEff)}} g)` : "";
     html += `
       <div class="card" id="card_${{x.id}}">
         <div class="c-head">
@@ -878,8 +1013,9 @@ function renderList() {{
             <div class="c-name">${{x.nom}}</div>
             <div class="c-meta">${{x.cod}} · Envase ${{gramTxt}} · ${{x.lotes}}</div>
           </div>
-          <span class="badge ${{badgeClass}}">ERP: ${{x.erp}}</span>
+          <span class="badge ${{badgeClass}}">ERP: ${{x.erp}}${{erpGramsTxt}}</span>
         </div>
+        <div class="c-subrow-lbl">📦 Frascos / bolsas armados</div>
         <div class="c-row">
           <button class="btn-step" onclick="stepQty('${{x.id}}', -5)">-5</button>
           <button class="btn-step" onclick="stepQty('${{x.id}}', -1)">-1</button>
@@ -888,6 +1024,12 @@ function renderList() {{
           <button class="btn-step" onclick="stepQty('${{x.id}}', 1)">+1</button>
           <button class="btn-step" onclick="stepQty('${{x.id}}', 5)">+5</button>
           <button class="btn-eq" onclick="setExactErp('${{x.id}}', ${{x.erp}})">=ERP</button>
+        </div>
+        <div class="g-row">
+          <span class="g-lbl">⚖️ Granel neto (g):</span>
+          <input id="grn_${{x.id}}" class="g-inp" type="number" inputmode="numeric" min="0" placeholder="0 g"
+                 value="${{grnStr}}" oninput="onTypeGranel('${{x.id}}', this.value)">
+          <span class="g-eqv" id="geq_${{x.id}}"></span>
         </div>
         <div class="c-foot" id="dif_${{x.id}}"></div>
       </div>`;
@@ -899,32 +1041,41 @@ function renderList() {{
 }}
 
 function sendWhatsApp() {{
-  const counted = ITEMS.filter(x => counts[x.id] !== undefined);
+  const counted = ITEMS.filter(x => isCounted(x.id));
   if (!counted.length) {{
-    alert("Todavía no cargaste ningún envase contado.");
+    alert("Todavía no cargaste ningún envase ni granel contado.");
     return;
   }}
   let lines = ["*📦 CONTROL VISUAL DE STOCK · ROJO MALBEC*", `Fecha conteo: ${{new Date().toLocaleDateString('es-AR')}}`, ""];
   let sumReal = 0;
   counted.forEach(x => {{
-    const real = parseInt(counts[x.id], 10) || 0;
+    const {{ env, grn }} = getParts(x.id);
+    const real = getTotalEnv(x);
     const dif = real - x.erp;
     sumReal += real;
     const difStr = dif === 0 ? "OK" : (dif > 0 ? `+${{dif}}` : `${{dif}}`);
-    lines.push(`• *${{x.nom}}*: ${{real}} env (ERP: ${{x.erp}} | Dif: ${{difStr}})`);
+    const det = grn > 0 ? `${{env}} arm. + ${{grn}}g granel` : `${{real}} env`;
+    lines.push(`• *${{x.nom}}*: ${{real}} env (${{det}} | ERP: ${{x.erp}} | Dif: ${{difStr}})`);
   }});
-  lines.push("", `*Total contados:* ${{counted.length}} productos · *Total envases:* ${{sumReal}} u.`);
+  lines.push("", `*Total contados:* ${{counted.length}} productos · *Total equivalente:* ${{sumReal}} env.`);
   const url = "https://wa.me/?text=" + encodeURIComponent(lines.join("\\n"));
   window.open(url, "_blank");
 }}
 
 function downloadCSV() {{
-  const rows = [["Id_Receta","Familia","Codigo","Producto","Envase_g","Stock_ERP","Conteo_Real","Diferencia","Lotes_ERP"]];
+  const rows = [["Id_Receta","Familia","Codigo","Producto","Envase_g","Stock_ERP","Envases_Armados","Granel_g","Conteo_Real","Diferencia","Lotes_ERP"]];
   ITEMS.forEach(x => {{
-    const real = counts[x.id] !== undefined ? parseInt(counts[x.id], 10) : "";
-    const dif = real !== "" ? (real - x.erp) : "";
+    if (!isCounted(x.id)) {{
+      rows.push([
+        x.id, x.famPlain, x.cod, x.nom, x.gram, x.erp, "", "", "", "", x.lotes
+      ].map(v => `"${{String(v).replace(/"/g, '""')}}"`));
+      return;
+    }}
+    const {{ env, grn }} = getParts(x.id);
+    const real = getTotalEnv(x);
+    const dif = real - x.erp;
     rows.push([
-      x.id, x.famPlain, x.cod, x.nom, x.gram, x.erp, real, dif, x.lotes
+      x.id, x.famPlain, x.cod, x.nom, x.gram, x.erp, env, grn, real, dif, x.lotes
     ].map(v => `"${{String(v).replace(/"/g, '""')}}"`));
   }});
   const csv = "\\uFEFF" + rows.map(r => r.join(";")).join("\\r\\n");
@@ -936,8 +1087,9 @@ function downloadCSV() {{
 }}
 
 function resetCounts() {{
-  if (confirm("¿Seguro que querés borrar todos los números ingresados en el celular?")) {{
+  if (confirm("¿Seguro que querés borrar todos los frascos y gramos ingresados en el celular?")) {{
     counts = {{}};
+    bulk = {{}};
     saveCounts();
     renderList();
   }}

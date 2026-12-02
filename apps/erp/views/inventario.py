@@ -26,8 +26,8 @@ def _render_nivelacion_stock(df_ctrl, df_r):
     """Permite cargar el conteo físico (CSV celular o edición directa) y nivelar el Stock ERP."""
     st.markdown("### 🔄 Nivelar Stock con ERP (Ventas de Feria, Regalos y Descartes)")
     st.caption(
-        "Subí el CSV descargado desde tu celular —o editá directo la columna Conteo Real— "
-        "para equiparar el stock de la ERP y registrar lo vendido en ferias, regalos o descartes."
+        "Subí el CSV descargado desde tu celular —o cargá directo **Env. Armados** y **Granel (g)**— "
+        "para que la ERP sume frascos + granel en gramos y registre ventas de feria, regalos o descartes."
     )
 
     c_up, c_clr = st.columns([3, 1])
@@ -66,22 +66,25 @@ def _render_nivelacion_stock(df_ctrl, df_r):
 
     meta_por_id = {str(r["Id_Receta"]): r for _, r in df_niv_base.iterrows()}
 
-    st.markdown("**Paso 1 — Revisá o corregí el Conteo Real (envases en estante):**")
+    st.markdown("**Paso 1 — Revisá o cargá los Envases Armados y el Granel neto en gramos (g):**")
     df_niv_view = df_niv_base.set_index("Id_Receta")[
-        ["Familia", "Codigo", "Producto", "Stock_ERP", "Conteo_Real", "Origen"]
+        ["Familia", "Producto", "Gramaje_g", "Stock_ERP", "Envases_Armados", "Granel_g", "Origen"]
     ]
     df_conteo_edit = st.data_editor(
         df_niv_view,
         use_container_width=True,
         height=340,
-        disabled=["Familia", "Codigo", "Producto", "Stock_ERP", "Origen"],
+        disabled=["Familia", "Producto", "Gramaje_g", "Stock_ERP", "Origen"],
         column_config={
             "Familia": "Familia",
-            "Codigo": "Código",
             "Producto": "Producto",
+            "Gramaje_g": st.column_config.NumberColumn("Envase", format="%d g"),
             "Stock_ERP": st.column_config.NumberColumn("Stock ERP", format="%d env"),
-            "Conteo_Real": st.column_config.NumberColumn(
-                "Conteo Real (Estante)", min_value=0, step=1, format="%d"
+            "Envases_Armados": st.column_config.NumberColumn(
+                "📦 Env. Armados", min_value=0, step=1, format="%d"
+            ),
+            "Granel_g": st.column_config.NumberColumn(
+                "⚖️ Granel (g)", min_value=0, step=50, format="%d g"
             ),
             "Origen": "Origen",
         },
@@ -90,13 +93,23 @@ def _render_nivelacion_stock(df_ctrl, df_r):
 
     faltantes_rows = []
     sobrantes_rows = []
+    sum_armados = 0
+    sum_granel_g = 0
+    sum_equiv = 0
     for rid_idx, r_ed in df_conteo_edit.iterrows():
         rid = str(rid_idx)
         meta = meta_por_id.get(rid)
         if meta is None:
             continue
         stock_erp = int(meta["Stock_ERP"])
-        real_val = int(round(max(0.0, float(r_ed.get("Conteo_Real", stock_erp) or 0))))
+        gram_g = int(meta["Gramaje_g"])
+        gram_eff = gram_g if gram_g > 0 else 100
+        env_arm = int(round(max(0.0, float(r_ed.get("Envases_Armados", stock_erp) or 0))))
+        granel_g = int(round(max(0.0, float(r_ed.get("Granel_g", 0) or 0))))
+        real_val = int(round(((env_arm * gram_eff) + granel_g) / gram_eff))
+        sum_armados += env_arm
+        sum_granel_g += granel_g
+        sum_equiv += real_val
         dif = real_val - stock_erp
         if dif < 0:
             faltantes_rows.append({
@@ -104,6 +117,8 @@ def _render_nivelacion_stock(df_ctrl, df_r):
                 "Familia": meta["Familia"],
                 "Producto": meta["Producto"],
                 "Stock_ERP": stock_erp,
+                "Envases_Armados": env_arm,
+                "Granel_g": granel_g,
                 "Conteo_Real": real_val,
                 "Faltan": -dif,
                 "Regalo_Degust": 0,
@@ -116,15 +131,22 @@ def _render_nivelacion_stock(df_ctrl, df_r):
                 "Familia": meta["Familia"],
                 "Codigo": meta["Codigo"],
                 "Producto": meta["Producto"],
-                "Gramaje_g": int(meta["Gramaje_g"]),
+                "Gramaje_g": gram_g,
                 "Costo_KG_Ref": float(meta["Costo_KG_Ref"]),
                 "Stock_ERP": stock_erp,
+                "Envases_Armados": env_arm,
+                "Granel_g": granel_g,
                 "Conteo_Real": real_val,
                 "Sobrante": dif,
             })
 
+    st.caption(
+        f"Totales físicos cargados: **📦 {sum_armados:,d} env. armados** + **⚖️ {sum_granel_g:,d} g a granel** "
+        f"= **🏷️ {sum_equiv:,d} envases equivalentes**."
+    )
+
     if not faltantes_rows and not sobrantes_rows:
-        st.success("✅ El Conteo Real coincide exactamente con el Stock ERP actual (sin diferencias).")
+        st.success("✅ El Conteo Real (Envases + Granel) coincide exactamente con el Stock ERP actual (sin diferencias).")
         return
 
     # --- BLOQUE A: FALTANTES (VENTA FERIA / REGALO / DESCARTE) ---
@@ -146,17 +168,19 @@ def _render_nivelacion_stock(df_ctrl, df_r):
         df_falt_base = pd.DataFrame(faltantes_rows)
         meta_falt = {str(r["Id_Receta"]): r for _, r in df_falt_base.iterrows()}
         df_falt_view = df_falt_base.set_index("Id_Receta")[
-            ["Familia", "Producto", "Stock_ERP", "Conteo_Real", "Faltan", "Regalo_Degust", "Descarte_Merma", "Precio_Unit"]
+            ["Familia", "Producto", "Stock_ERP", "Envases_Armados", "Granel_g", "Conteo_Real", "Faltan", "Regalo_Degust", "Descarte_Merma", "Precio_Unit"]
         ]
         df_falt_edit = st.data_editor(
             df_falt_view,
             use_container_width=True,
-            disabled=["Familia", "Producto", "Stock_ERP", "Conteo_Real", "Faltan"],
+            disabled=["Familia", "Producto", "Stock_ERP", "Envases_Armados", "Granel_g", "Conteo_Real", "Faltan"],
             column_config={
                 "Familia": "Familia",
                 "Producto": "Producto",
                 "Stock_ERP": st.column_config.NumberColumn("ERP", format="%d"),
-                "Conteo_Real": st.column_config.NumberColumn("Real", format="%d"),
+                "Envases_Armados": st.column_config.NumberColumn("Armados", format="%d"),
+                "Granel_g": st.column_config.NumberColumn("Granel (g)", format="%d g"),
+                "Conteo_Real": st.column_config.NumberColumn("Total Real", format="%d"),
                 "Faltan": st.column_config.NumberColumn("Faltan", format="%d"),
                 "Regalo_Degust": st.column_config.NumberColumn("🎁 Regalo", min_value=0, step=1, format="%d"),
                 "Descarte_Merma": st.column_config.NumberColumn("🗑️ Descarte", min_value=0, step=1, format="%d"),
