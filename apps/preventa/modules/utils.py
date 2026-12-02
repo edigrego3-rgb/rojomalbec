@@ -36,6 +36,7 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         elif "pesto" in nombre_buscar: nombre_buscar = "pesto siciliano"
         elif "gluhwein" in nombre_buscar: nombre_buscar = "gluhwein"
         elif "honey" in nombre_buscar: nombre_buscar = "dry hot honey"
+        elif "sloppy" in nombre_buscar or "sloopy" in nombre_buscar: nombre_buscar = "sloppy joe"
         
         bloques = contenido.split("## ")
         for bloque in bloques:

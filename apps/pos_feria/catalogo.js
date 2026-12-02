@@ -66,12 +66,6 @@ const catalogo_data = [
         "Precio_Venta": 12000
     },
     {
-        "Codigo": "L BAHA",
-        "Nombre": "BAHARAT",
-        "Precio_Mayorista": 4200,
-        "Precio_Venta": 12000
-    },
-    {
         "Codigo": "L BBQX",
         "Nombre": "BBQ",
         "Precio_Mayorista": 4200,
@@ -132,14 +126,8 @@ const catalogo_data = [
         "Precio_Venta": 12000
     },
     {
-        "Codigo": "L BBUR",
-        "Nombre": "Blend Burger",
-        "Precio_Mayorista": 4200,
-        "Precio_Venta": 12000
-    },
-    {
         "Codigo": "L SLOO",
-        "Nombre": "Sloopy Joe",
+        "Nombre": "Sloppy Joe",
         "Precio_Mayorista": 4200,
         "Precio_Venta": 12000
     },

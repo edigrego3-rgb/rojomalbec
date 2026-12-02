@@ -110,7 +110,6 @@ CATALOGO_DESCRIPCIONES = {
     # === BLENDS & SAZONADORES ===
     "advieh persa": "La Joya de Iran. Blend floral con rosas y azafran. Para arroces perfumados o cordero de autor.",
     "ajo a las hierbas gourmet": "Perfil provenzal con lavanda y estragon. Para pastas, pizzas o mantequillas compuestas.",
-    "baharat": "El alma de Oriente. Calido y especiado; base fundamental para koftas y arroces arabes.",
     "bbq rojo malbec": "Rub premium con shiitake y cafe. Disenado para largas cocciones tipo brisket o costillar.",
     "criolla deshidratada": "Esencia pampeana con tomate y cebolla crispy. Para empanadas, salsas y sofritos criollos.",
     "curry colombo": "Fusion de las Antillas. Vital para platos con leche de coco, pescados e ingredientes tropicales.",
@@ -123,8 +122,8 @@ CATALOGO_DESCRIPCIONES = {
     "blend pescados y mariscos": "Brisa del Mediterraneo con eneldo y estragon. Para marinadas o terminacion de ceviches.",
     "tandoori masala": "Fuego de la India. Mezclar con yogurt para marinar aves y carnes blancas.",
     "zaatar": "Perfume de Oriente Medio. Untar en pan pita con oliva o espolvorear en hummus y huevos.",
-    "blend burger": "Secreto ahumado profesional con pimienta larga y mostaza. Integrar directo a la carne picada.",
-    "sloopy joe": "Salsa especiada estilo USA. Ideal para carnes desmenuzadas, hot dogs y sandwiches.",
+    "sloppy joe": "Salsa deshidratada estilo USA (V2.0). Dorar 500 g de carne, sumar 2 cdas + pure de tomate y agua.",
+    "sloopy joe": "Salsa deshidratada estilo USA (V2.0). Dorar 500 g de carne, sumar 2 cdas + pure de tomate y agua.",
     "dip ranch": "Sazonador para dips cremosos. Mezclar con crema agria o yogurt para picadas premium.",
     "blend bosque y brasas": "Perfil terroso con enebro y cacao. Potencia carnes de caza, picana y portobellos asados.",
     "blend kebab dip": "Marinado mediterraneo con menta y sumac. Para brochetas o salsas de yogurt frescas.",
