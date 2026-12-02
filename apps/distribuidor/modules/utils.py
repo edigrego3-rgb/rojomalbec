@@ -9,6 +9,12 @@ def redondear_precio(valor):
         return 0
     return math.ceil(valor / 100.0) * 100
 
+def _sin_acentos(texto):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(texto).lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
 def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
     if not os.path.exists(filepath):
         return "Descripción no disponible."
@@ -17,7 +23,7 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         with open(filepath, 'r', encoding='utf-8') as f:
             contenido = f.read()
             
-        nombre_buscar = nombre_blend.lower().replace("blend ", "").replace("vital ", "").replace("-", " ").strip()
+        nombre_buscar = _sin_acentos(nombre_blend).replace("blend ", "").replace("-", " ").strip()
         
         if "mole" in nombre_buscar: nombre_buscar = "mole"
         elif "quatre" in nombre_buscar or "epices" in nombre_buscar or "especies" in nombre_buscar: nombre_buscar = "quatre"
@@ -25,14 +31,18 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         elif "pu erh" in nombre_buscar: nombre_buscar = "pu erh"
         elif "zoco" in nombre_buscar: nombre_buscar = "zoco"
         elif "rooibos" in nombre_buscar: nombre_buscar = "rooibos"
-        elif "limon" in nombre_buscar and "chile" in nombre_buscar: nombre_buscar = "lim"
-        elif "espa" in nombre_buscar and "profunda" in nombre_buscar: nombre_buscar = "profunda"
+        elif "limon" in nombre_buscar and "chile" in nombre_buscar: nombre_buscar = "limon y chile"
+        elif "espana" in nombre_buscar and "profunda" in nombre_buscar: nombre_buscar = "espana profunda"
         elif "ahumado" in nombre_buscar or "lapsang" in nombre_buscar: nombre_buscar = "sal al malbec & te ahumado"
         elif "malbec" in nombre_buscar: nombre_buscar = "sal al malbec"
+        elif "poulet" in nombre_buscar: nombre_buscar = "poulet roti"
+        elif "vadouvan" in nombre_buscar: nombre_buscar = "vadouvan"
+        elif "caldo" in nombre_buscar: nombre_buscar = "caldo de autor"
+        elif "pesto" in nombre_buscar: nombre_buscar = "pesto siciliano"
         elif "british" in nombre_buscar: nombre_buscar = "sal british"
         elif "desierto" in nombre_buscar: nombre_buscar = "sal del desierto"
         elif "hawaiana" in nombre_buscar: nombre_buscar = "sal negra"
-        elif "svanetian" in nombre_buscar: nombre_buscar = "esvanetian"
+        elif "svanetian" in nombre_buscar or "esvanetian" in nombre_buscar: nombre_buscar = "esvanetian"
         elif "burger" in nombre_buscar: nombre_buscar = "blend burger"
         elif "kebab" in nombre_buscar: nombre_buscar = "blend kebab"
         elif "barbacoa" in nombre_buscar or "bbq" in nombre_buscar: nombre_buscar = "bbq"
@@ -41,7 +51,7 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         elif "nanami" in nombre_buscar: nombre_buscar = "nanami"
         elif "criolla" in nombre_buscar: nombre_buscar = "criolla"
         elif "panko" in nombre_buscar or "sesamo" in nombre_buscar: nombre_buscar = "crocante de panko"
-        elif "gluhwein" in nombre_buscar or "glühwein" in nombre_buscar: nombre_buscar = "gluhwein"
+        elif "gluhwein" in nombre_buscar: nombre_buscar = "gluhwein"
         elif "pimienta negra" in nombre_buscar: nombre_buscar = "pimienta negra"
         elif "pimienta roja" in nombre_buscar: nombre_buscar = "pimienta roja"
         elif "honey" in nombre_buscar: nombre_buscar = "dry hot honey"
@@ -51,8 +61,8 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         for bloque in bloques:
             if not bloque.strip(): continue
             lineas = bloque.split("\n")
-            header = lineas[0].lower().replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u').replace('ñ','n')
-            nombre_buscar = nombre_buscar.replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u').replace('ñ','n')
+            header = _sin_acentos(lineas[0])
+            nombre_buscar = _sin_acentos(nombre_buscar)
             
             if nombre_buscar in header:
                 descripcion_sucia = "\n".join(lineas[1:]).strip()

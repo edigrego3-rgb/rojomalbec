@@ -10,7 +10,15 @@ try:
     from fpdf import FPDF
 except ImportError:
     FPDF = None
-from modules.data_manager import get_df, save_data, load_data, append_data
+from modules.data_manager import (
+    get_df,
+    save_data,
+    load_data,
+    append_data,
+    normalizar_nombre_clave,
+    construir_indice_recetas,
+    calcular_lotes_terminados_disponibles,
+)
 from modules.control_stock_visual import clasificar_familia_producto, clean_pdf_text as _clean_pdf_text
 
 def _get_borradores_path():
@@ -354,22 +362,29 @@ def _armar_item_carrito_desde_producto(nombre_receta, cantidad_envases, df_lp, d
         rec_row = rec_match.iloc[0]
         nombre_oficial = str(rec_row["Nombre"])
 
-    # Buscar lotes de este producto en df_lp
-    lotes_prod = df_lp[df_lp["Producto"].apply(lambda x: " ".join(str(x).lower().split())) == nom_norm].copy() if not df_lp.empty else pd.DataFrame()
+    # Buscar lotes de este producto por Id_Receta o nombre normalizado (evita desfasajes como espacios dobles)
+    rid_rec = str(int(_parse_float(rec_row.get("Id", 0)))) if _parse_float(rec_row.get("Id", 0)) > 0 else ""
+    df_lotes_disp = calcular_lotes_terminados_disponibles(df_lp, df_v, df_r, incluir_archivados=True)
+    if df_lotes_disp.empty:
+        return None, f"No hay ningún lote cargado para '{nombre_oficial}'"
+
+    lotes_prod = pd.DataFrame()
+    if rid_rec:
+        lotes_prod = df_lotes_disp[df_lotes_disp["Id_Receta"].astype(str) == rid_rec].copy()
+    if lotes_prod.empty:
+        lotes_prod = df_lotes_disp[df_lotes_disp["Producto"].apply(normalizar_nombre_clave) == normalizar_nombre_clave(nombre_oficial)].copy()
     if lotes_prod.empty:
         return None, f"No hay ningún lote cargado para '{nombre_oficial}'"
 
-    # Calcular stock disponible de cada lote y elegir el que tenga stock > 0
-    mejor_lote_row = None
-    mejor_stock = -999999.0
-    for _, l_row in lotes_prod.iterrows():
-        l_cod = l_row["Lote_Produccion"]
-        kg_vend = df_v[df_v["Lote_Produccion"] == l_cod]["Cantidad_Vendida_KG"].sum() if not df_v.empty else 0.0
-        disp_kg = _parse_float(l_row.get("Kilos_Producidos", 0)) - float(kg_vend)
-        if disp_kg > mejor_stock:
-            mejor_stock = disp_kg
-            mejor_lote_row = l_row
+    # Elegir el lote con mayor stock disponible (FIFO si empatan, sino el primero con saldo positivo)
+    lotes_con_saldo = lotes_prod[lotes_prod["KG_Disponibles"] > 0.0005].copy()
+    if not lotes_con_saldo.empty:
+        lotes_con_saldo["_f_dt"] = pd.to_datetime(lotes_con_saldo["Fecha_Produccion"], errors="coerce")
+        mejor_lote_row = lotes_con_saldo.sort_values(["_f_dt", "Lote_Produccion"]).iloc[0]
+    else:
+        mejor_lote_row = lotes_prod.sort_values("KG_Disponibles", ascending=False).iloc[0]
 
+    mejor_stock = _parse_float(mejor_lote_row.get("KG_Disponibles", 0))
     lote_sel = str(mejor_lote_row["Lote_Produccion"])
     costo_unitario_lote = _parse_float(mejor_lote_row.get("Costo_Unitario_KG", 0))
     gramaje_envase = _parse_float(mejor_lote_row.get("Gramaje_Por_Envase", 0))
@@ -424,6 +439,215 @@ def _detectar_familia_venta(nombre_producto):
     """Clasifica el producto reutilizando la regla común en 1º Sales, 2º Blends, 3º Pimientas, 4º Tés."""
     fam_ord, _, fam_emoji = clasificar_familia_producto(nombre_producto)
     return fam_ord, fam_emoji
+
+
+def _enriquecer_dataframe_ventas(df_v, df_lp, df_r):
+    """
+    Cruza `ventas` contra `lotes_produccion` y `recetas` usando Id_Receta y nombres
+    normalizados, calcula envases exactos y clasifica Canal y Tipo_Movimiento
+    (Venta Comercial vs Regalo/Degustación vs Descarte/Merma).
+    """
+    df_out = df_v.copy()
+    for col, default_val in (
+        ("Precio_Facturado_Cliente", None),
+        ("Comision_Vendedor", 0.0),
+        ("Vendedor", "Rojo Malbec (Directo)"),
+        ("Remito_ID", ""),
+        ("Forma_Pago", ""),
+    ):
+        if col not in df_out.columns:
+            df_out[col] = df_out["Precio_Total"] if default_val is None else default_val
+
+    por_id, por_nom = construir_indice_recetas(df_r)
+    lote_info = {}
+    if df_lp is not None and not df_lp.empty:
+        for _, rlp in df_lp.iterrows():
+            l_cod = str(rlp.get("Lote_Produccion", "")).strip()
+            if not l_cod:
+                continue
+            rid_num = int(_parse_float(rlp.get("Id_Receta", 0)))
+            rid_str = str(rid_num) if rid_num > 0 else str(rlp.get("Id_Receta", "")).strip()
+            p_raw = str(rlp.get("Producto", "")).strip()
+            rec_row = por_id.get(rid_str)
+            if rec_row is None:
+                rec_row = por_nom.get(normalizar_nombre_clave(p_raw))
+            p_oficial = str(rec_row.get("Nombre", "")).strip() if rec_row is not None else p_raw
+            gram = _parse_float(rlp.get("Gramaje_Por_Envase", 0))
+            if gram <= 0 and rec_row is not None:
+                gram = _parse_float(rec_row.get("Gramaje_Venta", 0))
+            lote_info[l_cod] = (p_oficial or p_raw, gram)
+
+    prods, fams, gramajes, envases_lst, tipos_mov, canales = [], [], [], [], [], []
+    for _, rv in df_out.iterrows():
+        lote_cod = str(rv.get("Lote_Produccion", "")).strip()
+        p_nom = ""
+        gram = 0.0
+        if lote_cod in lote_info:
+            p_nom, gram = lote_info[lote_cod]
+        elif lote_cod.startswith("SIN-LOTE:"):
+            raw_sin = lote_cod[len("SIN-LOTE:"):].strip()
+            rec_row = por_nom.get(normalizar_nombre_clave(raw_sin))
+            p_nom = str(rec_row.get("Nombre", "")).strip() if rec_row is not None else raw_sin
+            gram = _parse_float(rec_row.get("Gramaje_Venta", 0)) if rec_row is not None else 100.0
+        else:
+            p_nom = str(rv.get("Producto", "")).strip() or "Producto sin identificar"
+            rec_row = por_nom.get(normalizar_nombre_clave(p_nom))
+            gram = _parse_float(rec_row.get("Gramaje_Venta", 0)) if rec_row is not None else 100.0
+
+        if gram <= 0:
+            gram = 100.0
+        kg_v = _parse_float(rv.get("Cantidad_Vendida_KG", 0))
+        env = int(round((kg_v * 1000.0) / gram)) if (kg_v > 0 and gram > 0) else 0
+        if env <= 0 and kg_v > 0:
+            env = 1
+
+        vend = str(rv.get("Vendedor", "Rojo Malbec (Directo)")).strip()
+        pago = str(rv.get("Forma_Pago", "")).strip()
+        rem_id = str(rv.get("Remito_ID", "")).strip()
+
+        if pago == "Sin Cargo" or vend == "Ajuste Stock (Regalo)" or rem_id.startswith("REG-"):
+            t_mov = "🎁 Regalo / Degustación"
+            canal = "🎁 Regalo / Degustación"
+        elif pago == "Merma" or vend == "Ajuste Stock (Descarte)" or rem_id.startswith("MER-"):
+            t_mov = "🗑️ Descarte / Merma"
+            canal = "🗑️ Descarte / Merma"
+        else:
+            t_mov = "🛒 Venta Comercial"
+            if vend == "Feria" or rem_id.startswith("FER-"):
+                canal = "🎪 Feria"
+            elif rem_id.startswith("MOST-"):
+                canal = "🏠 Mostrador"
+            elif rem_id.startswith("B2B-"):
+                canal = "📦 Mayorista B2B"
+            elif vend not in ("Rojo Malbec (Directo)", "", "Feria", "B2B POS"):
+                canal = "🤝 Preventa"
+            else:
+                canal = "💼 Venta Directa / Remito"
+
+        _, _, fam_emoji = clasificar_familia_producto(p_nom)
+        prods.append(p_nom)
+        fams.append(fam_emoji)
+        gramajes.append(gram)
+        envases_lst.append(env)
+        tipos_mov.append(t_mov)
+        canales.append(canal)
+
+    df_out["Producto"] = prods
+    df_out["Familia"] = fams
+    df_out["Gramaje_Ref"] = gramajes
+    df_out["Envases"] = envases_lst
+    df_out["Tipo_Movimiento"] = tipos_mov
+    df_out["Canal"] = canales
+    df_out["Fecha_dt"] = pd.to_datetime(df_out["Fecha_Venta"], errors="coerce")
+    return df_out
+
+
+def _render_ranking_productos_vendidos(df_comercial, df_regalos, df_mermas):
+    """Muestra el Ranking de Productos Más Vendidos sobre ventas reales (sin regalos/mermas)."""
+    st.markdown("#### 🏆 Ranking de Productos Más Vendidos")
+    if df_comercial.empty:
+        st.info("Todavía no hay ventas comerciales registradas para armar el ranking.")
+        return
+
+    c_per, c_can, c_ord = st.columns([1.4, 1.4, 1.4])
+    periodo = c_per.selectbox(
+        "Período",
+        ["Histórico completo", "Últimos 30 días", "Últimos 90 días", "Año actual", "Rango personalizado"],
+        key="rank_periodo",
+    )
+    canales_disp = ["Todos los canales"] + sorted(df_comercial["Canal"].dropna().unique().tolist())
+    canal_sel = c_can.selectbox("Canal de Venta", canales_disp, key="rank_canal")
+    criterio = c_ord.selectbox(
+        "Ordenar por",
+        ["📦 Envases Vendidos", "💵 Facturación ($)", "📈 Ganancia Neta ($)"],
+        key="rank_orden",
+    )
+
+    df_f = df_comercial.copy()
+    hoy = pd.Timestamp.now().normalize()
+    if periodo == "Últimos 30 días":
+        df_f = df_f[df_f["Fecha_dt"] >= (hoy - pd.Timedelta(days=30))]
+    elif periodo == "Últimos 90 días":
+        df_f = df_f[df_f["Fecha_dt"] >= (hoy - pd.Timedelta(days=90))]
+    elif periodo == "Año actual":
+        df_f = df_f[df_f["Fecha_dt"].dt.year == hoy.year]
+    elif periodo == "Rango personalizado":
+        f1, f2 = st.columns(2)
+        min_d = df_f["Fecha_dt"].min()
+        def_ini = min_d.date() if pd.notna(min_d) else (hoy - pd.Timedelta(days=30)).date()
+        d_ini = f1.date_input("Desde", value=def_ini, key="rank_desde")
+        d_fin = f2.date_input("Hasta", value=hoy.date(), key="rank_hasta")
+        df_f = df_f[(df_f["Fecha_dt"].dt.date >= d_ini) & (df_f["Fecha_dt"].dt.date <= d_fin)]
+
+    if canal_sel != "Todos los canales":
+        df_f = df_f[df_f["Canal"] == canal_sel]
+
+    if df_f.empty:
+        st.info("No hay ventas para el filtro elegido.")
+        return
+
+    rank = (
+        df_f.groupby(["Familia", "Producto"], as_index=False)
+        .agg(
+            Envases=("Envases", "sum"),
+            KG=("Cantidad_Vendida_KG", "sum"),
+            Facturacion=("Precio_Total", "sum"),
+            Ganancia_Neta=("Ganancia_Neta", "sum"),
+        )
+    )
+    tot_env = max(1, int(rank["Envases"].sum()))
+    rank["Pct_Unidades"] = (rank["Envases"] / tot_env) * 100.0
+
+    col_map = {
+        "📦 Envases Vendidos": "Envases",
+        "💵 Facturación ($)": "Facturacion",
+        "📈 Ganancia Neta ($)": "Ganancia_Neta",
+    }
+    sort_col = col_map[criterio]
+    rank = rank.sort_values([sort_col, "Facturacion"], ascending=[False, False]).reset_index(drop=True)
+    rank.insert(0, "#", range(1, len(rank) + 1))
+
+    c_tab, c_graf = st.columns([1.45, 1])
+    with c_tab:
+        st.dataframe(
+            rank[["#", "Familia", "Producto", "Envases", "KG", "Facturacion", "Ganancia_Neta", "Pct_Unidades"]],
+            use_container_width=True,
+            hide_index=True,
+            height=360,
+            column_config={
+                "#": st.column_config.NumberColumn("#", format="%d"),
+                "Envases": st.column_config.NumberColumn("Envases", format="%d env"),
+                "KG": st.column_config.NumberColumn("KG", format="%.2f kg"),
+                "Facturacion": st.column_config.NumberColumn("Facturación ($)", format="$ %,.0f"),
+                "Ganancia_Neta": st.column_config.NumberColumn("Ganancia Neta", format="$ %,.0f"),
+                "Pct_Unidades": st.column_config.NumberColumn("% Un.", format="%.1f%%"),
+            },
+        )
+    with c_graf:
+        st.caption(f"Top 10 por {criterio}")
+        top10 = rank.head(10).set_index("Producto")[[sort_col]]
+        st.bar_chart(top10)
+
+    if not df_regalos.empty or not df_mermas.empty:
+        with st.expander("🎁 / 🗑️ Ver detalle de Regalos, Degustaciones y Descartes", expanded=False):
+            df_otros = pd.concat([df_regalos, df_mermas], ignore_index=True)
+            df_otros["Costo_Ref"] = df_otros["Ganancia_Neta"].abs()
+            res_otros = (
+                df_otros.groupby(["Tipo_Movimiento", "Familia", "Producto"], as_index=False)
+                .agg(Envases=("Envases", "sum"), KG=("Cantidad_Vendida_KG", "sum"), Costo_Ref=("Costo_Ref", "sum"))
+                .sort_values(["Tipo_Movimiento", "Envases"], ascending=[True, False])
+            )
+            st.dataframe(
+                res_otros,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Tipo_Movimiento": "Motivo",
+                    "Envases": st.column_config.NumberColumn("Envases", format="%d env"),
+                    "KG": st.column_config.NumberColumn("KG", format="%.3f kg"),
+                    "Costo_Ref": st.column_config.NumberColumn("Costo Prod. ($)", format="$ %,.0f"),
+                },
+            )
 
 def render_ventas_tab():
     st.subheader("💰 Módulo de Ventas, Ganancias y Costo por Kilo")
@@ -743,45 +967,32 @@ def render_ventas_tab():
             solo_con_stock = col_f2.checkbox("Solo lotes con stock", value=True, key="venta_solo_stock_chk")
 
             # Construir etiquetas descriptivas ordenadas por: 1º Sales, 2º Blends, 3º Pimientas, 4º Tés -> Producto (A-Z)
+            df_lotes_disp = calcular_lotes_terminados_disponibles(df_lp, df_v, df_r, incluir_archivados=False)
             lote_display_map = {}
             lotes_meta = []
-            ventas_por_lote_dict = df_v.groupby("Lote_Produccion")["Cantidad_Vendida_KG"].sum().to_dict() if not df_v.empty else {}
 
-            for _, row_lp in df_lp.iterrows():
-                _lote = str(row_lp["Lote_Produccion"])
-                _prod = str(row_lp["Producto"])
-                _fecha = str(row_lp.get("Fecha_Produccion", ""))[:10]
-                _kg_vend = float(ventas_por_lote_dict.get(_lote, 0.0))
-                _stock = _parse_float(row_lp.get("Kilos_Producidos", 0)) - _kg_vend
-                _gramaje = _parse_float(row_lp.get("Gramaje_Por_Envase", 0))
-                _env_disp = int(round((_stock * 1000.0) / _gramaje)) if _gramaje > 0 else 0
-                _fam_ord, _fam_nom = _detectar_familia_venta(_prod)
-
-                if familia_sel != "🏠 Todos" and _fam_nom != familia_sel:
-                    continue
-                if solo_con_stock and _stock <= 0.001:
-                    continue
-
-                _env_txt = f"{_env_disp} env." if _gramaje > 0 else f"{_stock:.2f} kg"
-                lote_display_map[_lote] = f"{_prod}  ▸  {_env_txt} ({_stock:.3f} kg)  ▸  [{_fam_nom}]  ▸  Lote: {_lote} ({_fecha})"
-                lotes_meta.append((_fam_ord, _prod.lower(), -_stock, _lote))
-
-            # Si el filtro dejó vacía la lista, mostrar todos los de esa familia aunque estén sin stock
-            if not lotes_meta:
-                for _, row_lp in df_lp.iterrows():
+            for solo_disp_flag in ([True, False] if solo_con_stock else [False]):
+                lote_display_map.clear()
+                lotes_meta.clear()
+                for _, row_lp in df_lotes_disp.iterrows():
                     _lote = str(row_lp["Lote_Produccion"])
                     _prod = str(row_lp["Producto"])
                     _fecha = str(row_lp.get("Fecha_Produccion", ""))[:10]
-                    _kg_vend = float(ventas_por_lote_dict.get(_lote, 0.0))
-                    _stock = _parse_float(row_lp.get("Kilos_Producidos", 0)) - _kg_vend
-                    _gramaje = _parse_float(row_lp.get("Gramaje_Por_Envase", 0))
-                    _env_disp = int(round((_stock * 1000.0) / _gramaje)) if _gramaje > 0 else 0
+                    _stock = float(row_lp.get("KG_Disponibles", 0.0))
+                    _gramaje = float(row_lp.get("Gramaje_Por_Envase", 0.0))
+                    _env_disp = int(row_lp.get("Envases_Disponibles", 0))
                     _fam_ord, _fam_nom = _detectar_familia_venta(_prod)
+
                     if familia_sel != "🏠 Todos" and _fam_nom != familia_sel:
                         continue
+                    if solo_disp_flag and _stock <= 0.0005 and _env_disp <= 0:
+                        continue
+
                     _env_txt = f"{_env_disp} env." if _gramaje > 0 else f"{_stock:.2f} kg"
                     lote_display_map[_lote] = f"{_prod}  ▸  {_env_txt} ({_stock:.3f} kg)  ▸  [{_fam_nom}]  ▸  Lote: {_lote} ({_fecha})"
                     lotes_meta.append((_fam_ord, _prod.lower(), -_stock, _lote))
+                if lotes_meta:
+                    break
 
             lotes_meta.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
             lotes_opts = [x[3] for x in lotes_meta]
@@ -1116,35 +1327,53 @@ def render_ventas_tab():
     with tab_ganancia:
         c_tit, c_btn = st.columns([3, 1])
         with c_tit:
-            st.markdown("### 📈 Reporte Comercial y Historial")
+            st.markdown("### 📈 Reporte Comercial, Ranking y Historial")
         with c_btn:
             st.link_button("🧾 Facturar en ARCA", "https://www.afip.gob.ar/", use_container_width=True)
         if not df_v.empty:
-            df_rep = pd.merge(df_v, df_lp[['Lote_Produccion', 'Producto']], on='Lote_Produccion', how='left')
-            
-            # Métricas Premium
+            df_rep = _enriquecer_dataframe_ventas(df_v, df_lp, df_r)
+
+            df_comercial = df_rep[df_rep["Tipo_Movimiento"] == "🛒 Venta Comercial"].copy()
+            df_regalos = df_rep[df_rep["Tipo_Movimiento"] == "🎁 Regalo / Degustación"].copy()
+            df_mermas = df_rep[df_rep["Tipo_Movimiento"] == "🗑️ Descarte / Merma"].copy()
+
+            # Métricas Premium (sobre Ventas Comerciales reales)
             c1, c2, c3, c4 = st.columns(4)
-            total_ingresos = df_rep['Precio_Total'].sum()
-            total_ganancia = df_rep['Ganancia_Neta'].sum()
-            margen_promedio = (total_ganancia / total_ingresos * 100) if total_ingresos > 0 else 0
-            
-            c1.metric("Ingresos Totales", f"$ {total_ingresos:,.2f}")
-            c2.metric("Ganancia Neta", f"$ {total_ganancia:,.2f}")
+            total_ingresos = float(df_comercial["Precio_Total"].sum()) if not df_comercial.empty else 0.0
+            total_ganancia = float(df_comercial["Ganancia_Neta"].sum()) if not df_comercial.empty else 0.0
+            margen_promedio = (total_ganancia / total_ingresos * 100) if total_ingresos > 0 else 0.0
+            total_env_vendidos = int(df_comercial["Envases"].sum()) if not df_comercial.empty else 0
+
+            c1.metric("Ingresos Comerciales", f"$ {total_ingresos:,.2f}")
+            c2.metric("Ganancia Neta Comercial", f"$ {total_ganancia:,.2f}")
             c3.metric("Margen Promedio", f"{margen_promedio:,.1f}%")
-            c4.metric("Ventas Totales", len(df_rep))
-            
-            # Agregar columnas nuevas si no existen (retrocompatibilidad)
-            if "Precio_Facturado_Cliente" not in df_rep.columns:
-                df_rep["Precio_Facturado_Cliente"] = df_rep["Precio_Total"]
-            if "Comision_Vendedor" not in df_rep.columns:
-                df_rep["Comision_Vendedor"] = 0.0
-            if "Vendedor" not in df_rep.columns:
-                df_rep["Vendedor"] = "Rojo Malbec (Directo)"
-                
+            c4.metric("Envases Vendidos", f"{total_env_vendidos:,d} env")
+
+            if not df_regalos.empty or not df_mermas.empty:
+                reg_env = int(df_regalos["Envases"].sum()) if not df_regalos.empty else 0
+                reg_costo = abs(float(df_regalos["Ganancia_Neta"].sum())) if not df_regalos.empty else 0.0
+                mer_env = int(df_mermas["Envases"].sum()) if not df_mermas.empty else 0
+                mer_costo = abs(float(df_mermas["Ganancia_Neta"].sum())) if not df_mermas.empty else 0.0
+                st.caption(
+                    f"🎁 **Regalos / Degustaciones:** {reg_env} env (Costo ref: $ {reg_costo:,.0f})  ·  "
+                    f"🗑️ **Descartes / Mermas:** {mer_env} env (Costo ref: $ {mer_costo:,.0f}) — *Excluidos de ventas comerciales.*"
+                )
+
+            # --- RANKING DE PRODUCTOS MÁS VENDIDOS ---
+            st.divider()
+            _render_ranking_productos_vendidos(df_comercial, df_regalos, df_mermas)
+
             # --- PANEL DE LIQUIDACIÓN DE COMISIONES ---
             st.divider()
             st.markdown("#### 🤝 Liquidación de Vendedores")
-            df_comisiones = df_rep[df_rep["Vendedor"] != "Rojo Malbec (Directo)"]
+            vendedores_no_comision = {
+                "Rojo Malbec (Directo)",
+                "Feria",
+                "B2B POS",
+                "Ajuste Stock (Regalo)",
+                "Ajuste Stock (Descarte)",
+            }
+            df_comisiones = df_comercial[~df_comercial["Vendedor"].isin(vendedores_no_comision)]
             if not df_comisiones.empty:
                 liq = df_comisiones.groupby("Vendedor").agg(
                     Ventas_Totales_Facturadas=('Precio_Facturado_Cliente', 'sum'),
@@ -1209,10 +1438,10 @@ def render_ventas_tab():
                         prod_name = str(item.get('Producto', '—'))
                         prod_name_limpio = " ".join(prod_name.lower().split())
                         
-                        # Buscar Gramaje para envases
+                        # Buscar Gramaje para envases (prioriza lote, luego receta/ref ya enriquecida)
                         lote_prod = str(item.get('Lote_Produccion', ''))
                         df_lp_match = df_lp[df_lp['Lote_Produccion'] == lote_prod]
-                        gramaje = 1000
+                        gramaje = _parse_float(item.get('Gramaje_Ref', 100.0), 100.0)
                         if not df_lp_match.empty:
                             g_val = df_lp_match.iloc[0].get('Gramaje_Por_Envase', 0)
                             if pd.notna(g_val) and float(g_val) > 0:

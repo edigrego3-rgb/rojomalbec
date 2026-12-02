@@ -3,8 +3,16 @@ import streamlit as st
 import pandas as pd
 import json
 from datetime import datetime
-import uuid
-from modules.data_manager import get_df, save_data
+from modules.data_manager import (
+    get_df,
+    load_data,
+    save_data,
+    append_data,
+    normalizar_nombre_clave,
+    construir_indice_recetas,
+    calcular_lotes_terminados_disponibles,
+    descontar_ventas_fifo_lotes,
+)
 
 def render_pedidos_b2b():
     st.subheader("📦 Pedidos Mayoristas Pendientes")
@@ -20,7 +28,7 @@ def render_pedidos_b2b():
         st.success("No hay pedidos B2B pendientes.")
         return
         
-    pendientes = df_pedidos[df_pedidos["Estado"] == "Pendiente"]
+    pendientes = df_pedidos[df_pedidos["Estado"].astype(str).str.strip() == "Pendiente"]
     
     if pendientes.empty:
         st.success("No hay pedidos B2B pendientes.")
@@ -32,87 +40,84 @@ def render_pedidos_b2b():
             try:
                 items = json.loads(row["Items_JSON"])
                 df_items = pd.DataFrame(items)
-                st.dataframe(df_items[["nombre", "cantidad", "precioFinal"]], use_container_width=True)
-            except:
+                cols_ver = [c for c in ["nombre", "cantidad", "precioFinal"] if c in df_items.columns]
+                st.dataframe(df_items[cols_ver] if cols_ver else df_items, use_container_width=True)
+            except Exception:
                 st.write(row["Items_JSON"])
                 
             col1, col2 = st.columns(2)
             with col1:
                 if st.button("✅ Confirmar Venta y Descontar Stock", key=f"conf_{idx}"):
-                    confirmar_pedido(idx, row, df_pedidos)
+                    confirmar_pedido(idx, row)
                     st.rerun()
             with col2:
                 if st.button("❌ Dar de Baja (Rechazar)", key=f"canc_{idx}"):
-                    df_pedidos.at[idx, "Estado"] = "Cancelado"
-                    save_data("Pedidos_B2B", df_pedidos)
+                    df_ped_fresh = load_data("Pedidos_B2B")
+                    df_ped_fresh.loc[df_ped_fresh["Pedido_ID"] == row["Pedido_ID"], "Estado"] = "Cancelado"
+                    save_data("Pedidos_B2B", df_ped_fresh)
                     st.rerun()
 
-def confirmar_pedido(idx, row, df_pedidos):
+
+def confirmar_pedido(idx, row):
+    """Confirma un pedido B2B/Preventa descontando FIFO sobre los lotes activos y registrando en ventas."""
     with st.spinner("Procesando pedido y descontando stock..."):
         try:
             items = json.loads(row["Items_JSON"])
-        except:
+        except Exception:
             st.error("Error leyendo items del pedido.")
             return
-            
-        df_ventas = get_df("ventas")
-        df_stock = get_df("lotes_produccion")
-        df_recetas = get_df("recetas")
-        
-        info_recetas = {}
-        for _, r in df_recetas.iterrows():
-            info_recetas[" ".join(str(r["Nombre"]).lower().split())] = {
-                "Gramaje": float(r["Base_g"]) if r["Base_g"] else 1000.0,
-                "Nombre_Real": str(r["Nombre"])
-            }
-            
+
+        df_ventas = load_data("ventas")
+        df_lp = load_data("lotes_produccion")
+        df_recetas = load_data("recetas")
+        df_disp = calcular_lotes_terminados_disponibles(df_lp, df_ventas, df_recetas, incluir_archivados=True)
+        _, por_nombre = construir_indice_recetas(df_recetas)
+
         nuevas_ventas = []
-        fecha_vta = datetime.now().strftime("%Y-%m-%d %H:%M")
-        
+        fecha_vta = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        remito_id = str(row.get("Pedido_ID", "")).strip()
+        cliente_nom = str(row.get("Cliente", "Mayorista B2B")).strip()
+
         for it in items:
-            nombre_clean = " ".join(str(it.get("nombre", "")).lower().split())
-            cant = float(it.get("cantidad", 1))
-            precio = float(it.get("precioFinal", 0))
-            
-            gramaje_g = info_recetas.get(nombre_clean, {}).get("Gramaje", 1000.0) # B2B suele ser por kilo
-            kg_a_descontar = cant * (gramaje_g / 1000.0)
-            precio_total_item = precio * cant
-            
-            lotes_prod = df_stock[df_stock["Producto"].apply(lambda x: " ".join(str(x).lower().split())) == nombre_clean] if not df_stock.empty else pd.DataFrame()
-            
-            if lotes_prod.empty:
-                st.warning(f"Se vendió '{it.get('nombre')}' sin stock previo.")
-                nuevas_ventas.append({"UUID": str(uuid.uuid4()), "Remito_ID": row["Pedido_ID"], "Lote_Produccion": f"SIN-LOTE: {it.get('nombre')}", "Cliente": row["Cliente"], "Forma_Pago": "B2B", "Cantidad_Vendida_KG": kg_a_descontar, "Precio_Venta_Unitario_KG": (precio_total_item / kg_a_descontar) if kg_a_descontar > 0 else 0, "Precio_Total": precio_total_item, "Ganancia_Neta": precio_total_item, "Fecha_Venta": fecha_vta, "Vendedor": "B2B POS", "Precio_Facturado_Cliente": precio_total_item, "Comision_Vendedor": 0.0, "Estado_Comision": ""})
-                continue
-                
-            lotes_prod["Fecha_Produccion_DT"] = pd.to_datetime(lotes_prod["Fecha_Produccion"], errors='coerce')
-            lotes_prod = lotes_prod.sort_values("Fecha_Produccion_DT")
-            kg_restante = kg_a_descontar
-            
-            for idx_lote, lote_row in lotes_prod.iterrows():
-                if kg_restante <= 0.001: break
-                disponible = float(lote_row["KG_Disponibles"])
-                if disponible <= 0.001: continue
-                descuento = min(kg_restante, disponible)
-                df_stock.at[idx_lote, "KG_Disponibles"] -= descuento
-                kg_restante -= descuento
-                precio_parcial = precio_total_item * (descuento / kg_a_descontar if kg_a_descontar > 0 else 0)
-                ganancia = precio_parcial - (float(lote_row.get("Costo_Unitario_KG", 0)) * descuento)
-                nuevas_ventas.append({"UUID": str(uuid.uuid4()), "Remito_ID": row["Pedido_ID"], "Lote_Produccion": str(lote_row["Lote_Produccion"]), "Cliente": row["Cliente"], "Forma_Pago": "B2B", "Cantidad_Vendida_KG": float(descuento), "Precio_Venta_Unitario_KG": float(precio_parcial / descuento if descuento > 0 else 0), "Precio_Total": float(precio_parcial), "Ganancia_Neta": float(ganancia), "Fecha_Venta": fecha_vta, "Vendedor": "B2B POS", "Precio_Facturado_Cliente": float(precio_parcial), "Comision_Vendedor": 0.0, "Estado_Comision": ""})
-                
-            if kg_restante > 0.001:
-                ultimo_lote = lotes_prod.iloc[-1]
-                df_stock.at[lotes_prod.index[-1], "KG_Disponibles"] -= kg_restante
-                precio_parcial = precio_total_item * (kg_restante / kg_a_descontar if kg_a_descontar > 0 else 0)
-                ganancia = precio_parcial - (float(ultimo_lote.get("Costo_Unitario_KG", 0)) * kg_restante)
-                nuevas_ventas.append({"UUID": str(uuid.uuid4()), "Remito_ID": row["Pedido_ID"], "Lote_Produccion": str(ultimo_lote["Lote_Produccion"]), "Cliente": row["Cliente"], "Forma_Pago": "B2B", "Cantidad_Vendida_KG": float(kg_restante), "Precio_Venta_Unitario_KG": float(precio_parcial / kg_restante if kg_restante > 0 else 0), "Precio_Total": float(precio_parcial), "Ganancia_Neta": float(ganancia), "Fecha_Venta": fecha_vta, "Vendedor": "B2B POS", "Precio_Facturado_Cliente": float(precio_parcial), "Comision_Vendedor": 0.0, "Estado_Comision": ""})
+            nom_it = str(it.get("nombre", "")).strip()
+            cant = int(float(it.get("cantidad", 1) or 1))
+            precio_final = float(it.get("precioFinal", it.get("precio", 0)) or 0)
+            precio_base = float(it.get("precioBase", precio_final) or precio_final)
+            canal = str(it.get("canal", "B2B")).strip()
+            vend = str(it.get("vendedor", "B2B POS")).strip()
+
+            rec_row = por_nombre.get(normalizar_nombre_clave(nom_it))
+            rid_str = ""
+            gram_rec = 100.0
+            if rec_row is not None:
+                rid_str = str(int(float(rec_row.get("Id", 0))))
+                gram_rec = float(str(rec_row.get("Gramaje_Venta", 100) or 100).replace(",", "."))
+                nom_it = str(rec_row.get("Nombre", nom_it))
+
+            filas_it = descontar_ventas_fifo_lotes(
+                nombre_producto=nom_it,
+                id_receta=rid_str,
+                cantidad_envases=cant,
+                df_lotes_disp=df_disp,
+                df_r=df_recetas,
+                precio_unit_cliente=precio_final,
+                cliente=cliente_nom,
+                forma_pago=canal or "B2B",
+                vendedor=vend or "B2B POS",
+                remito_id=remito_id,
+                fecha_venta=fecha_vta,
+                precio_base_rm_unit=precio_base,
+                estado_comision="Pagada" if vend in ("Rojo Malbec (Directo)", "B2B POS") else "Pendiente",
+                allow_overdraw=True,
+                gramaje_fallback=gram_rec,
+            )
+            nuevas_ventas.extend(filas_it)
 
         if nuevas_ventas:
-            df_ventas = pd.concat([df_ventas, pd.DataFrame(nuevas_ventas)], ignore_index=True)
-            save_data("ventas", df_ventas)
-            
-        save_data("lotes_produccion", df_stock)
-        
-        df_pedidos.at[idx, "Estado"] = "Confirmado"
-        save_data("Pedidos_B2B", df_pedidos)
+            append_data("ventas", pd.DataFrame(nuevas_ventas))
+            st.session_state["ventas"] = load_data("ventas")
+
+        df_ped_fresh = load_data("Pedidos_B2B")
+        df_ped_fresh.loc[df_ped_fresh["Pedido_ID"] == remito_id, "Estado"] = "Confirmado"
+        save_data("Pedidos_B2B", df_ped_fresh)
         st.success("¡Pedido confirmado y stock descontado con éxito!")

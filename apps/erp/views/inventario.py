@@ -3,13 +3,332 @@
 from datetime import datetime
 import streamlit as st
 import pandas as pd
-from modules.data_manager import get_df, save_data
+from modules.data_manager import (
+    get_df,
+    save_data,
+    load_data,
+    append_data,
+    calcular_lotes_terminados_disponibles,
+    descontar_ventas_fifo_lotes,
+)
 from modules.control_stock_visual import (
     construir_tabla_control_stock,
+    construir_tabla_nivelacion,
+    construir_filas_lotes_ajuste,
+    parsear_csv_conteo_celular,
     generar_excel_control_stock,
     generar_html_celular_control_stock,
     generar_pdf_control_stock,
 )
+
+
+def _render_nivelacion_stock(df_ctrl, df_r):
+    """Permite cargar el conteo físico (CSV celular o edición directa) y nivelar el Stock ERP."""
+    st.markdown("### 🔄 Nivelar Stock con ERP (Ventas de Feria, Regalos y Descartes)")
+    st.caption(
+        "Subí el CSV descargado desde tu celular —o editá directo la columna Conteo Real— "
+        "para equiparar el stock de la ERP y registrar lo vendido en ferias, regalos o descartes."
+    )
+
+    c_up, c_clr = st.columns([3, 1])
+    up_csv = c_up.file_uploader(
+        "📱 Subir CSV del conteo del celular (opcional)",
+        type=["csv"],
+        key="inv_up_csv_conteo",
+    )
+
+    if up_csv is not None:
+        sig = f"{up_csv.name}:{up_csv.size}"
+        if sig != st.session_state.get("ctrl_csv_sig") and sig != st.session_state.get("ctrl_csv_cleared"):
+            conteos, cant, err = parsear_csv_conteo_celular(up_csv.getvalue(), df_ctrl)
+            if err:
+                st.error(err)
+            else:
+                st.session_state["ctrl_conteos_csv"] = conteos
+                st.session_state["ctrl_csv_sig"] = sig
+                st.session_state["ctrl_csv_cleared"] = None
+                st.session_state["ctrl_niv_ver"] = st.session_state.get("ctrl_niv_ver", 0) + 1
+
+    conteos_csv = st.session_state.get("ctrl_conteos_csv") or {}
+    if conteos_csv:
+        st.success(f"📱 CSV activo: se cargaron **{len(conteos_csv)}** productos contados desde el celular. Revisalos en la tabla.")
+        if c_clr.button("🧹 Limpiar CSV", key="inv_btn_clear_csv", use_container_width=True):
+            st.session_state["ctrl_csv_cleared"] = st.session_state.get("ctrl_csv_sig")
+            st.session_state["ctrl_csv_sig"] = None
+            st.session_state["ctrl_conteos_csv"] = {}
+            st.session_state["ctrl_niv_ver"] = st.session_state.get("ctrl_niv_ver", 0) + 1
+            st.rerun()
+
+    niv_ver = st.session_state.get("ctrl_niv_ver", 0)
+    df_niv_base = construir_tabla_nivelacion(df_ctrl, conteos_csv)
+    if df_niv_base.empty:
+        return
+
+    meta_por_id = {str(r["Id_Receta"]): r for _, r in df_niv_base.iterrows()}
+
+    st.markdown("**Paso 1 — Revisá o corregí el Conteo Real (envases en estante):**")
+    df_niv_view = df_niv_base.set_index("Id_Receta")[
+        ["Familia", "Codigo", "Producto", "Stock_ERP", "Conteo_Real", "Origen"]
+    ]
+    df_conteo_edit = st.data_editor(
+        df_niv_view,
+        use_container_width=True,
+        height=340,
+        disabled=["Familia", "Codigo", "Producto", "Stock_ERP", "Origen"],
+        column_config={
+            "Familia": "Familia",
+            "Codigo": "Código",
+            "Producto": "Producto",
+            "Stock_ERP": st.column_config.NumberColumn("Stock ERP", format="%d env"),
+            "Conteo_Real": st.column_config.NumberColumn(
+                "Conteo Real (Estante)", min_value=0, step=1, format="%d"
+            ),
+            "Origen": "Origen",
+        },
+        key=f"niv_conteo_editor_{niv_ver}",
+    )
+
+    faltantes_rows = []
+    sobrantes_rows = []
+    for rid_idx, r_ed in df_conteo_edit.iterrows():
+        rid = str(rid_idx)
+        meta = meta_por_id.get(rid)
+        if meta is None:
+            continue
+        stock_erp = int(meta["Stock_ERP"])
+        real_val = int(round(max(0.0, float(r_ed.get("Conteo_Real", stock_erp) or 0))))
+        dif = real_val - stock_erp
+        if dif < 0:
+            faltantes_rows.append({
+                "Id_Receta": rid,
+                "Familia": meta["Familia"],
+                "Producto": meta["Producto"],
+                "Stock_ERP": stock_erp,
+                "Conteo_Real": real_val,
+                "Faltan": -dif,
+                "Regalo_Degust": 0,
+                "Descarte_Merma": 0,
+                "Precio_Unit": float(meta["Precio_Venta"]),
+            })
+        elif dif > 0:
+            sobrantes_rows.append({
+                "Id_Receta": rid,
+                "Familia": meta["Familia"],
+                "Codigo": meta["Codigo"],
+                "Producto": meta["Producto"],
+                "Gramaje_g": int(meta["Gramaje_g"]),
+                "Costo_KG_Ref": float(meta["Costo_KG_Ref"]),
+                "Stock_ERP": stock_erp,
+                "Conteo_Real": real_val,
+                "Sobrante": dif,
+            })
+
+    if not faltantes_rows and not sobrantes_rows:
+        st.success("✅ El Conteo Real coincide exactamente con el Stock ERP actual (sin diferencias).")
+        return
+
+    # --- BLOQUE A: FALTANTES (VENTA FERIA / REGALO / DESCARTE) ---
+    if faltantes_rows:
+        st.markdown("#### Paso 2 — Clasificá los envases que salieron (Venta Feria, Regalo o Descarte)")
+        st.caption(
+            "Todo envase que falta va por defecto a **Venta Feria**. Si alguno fue **Regalo / Degustación** o "
+            "**Descarte / Rotura**, anotalo en su columna y el resto queda automáticamente como Venta Feria."
+        )
+        p1, p2, p3 = st.columns([2, 1.5, 1.2])
+        cliente_feria = p1.text_input("🎪 Feria / Cliente / Motivo", value="Feria / Venta Directa", key="niv_cliente")
+        pago_feria = p2.selectbox(
+            "💳 Forma de Pago (Venta Feria)",
+            ["Efectivo", "MercadoPago / QR", "Transferencia", "Débito / Crédito"],
+            key="niv_pago",
+        )
+        fecha_niv = p3.date_input("📅 Fecha del cierre", value=datetime.now().date(), key="niv_fecha")
+
+        df_falt_base = pd.DataFrame(faltantes_rows)
+        meta_falt = {str(r["Id_Receta"]): r for _, r in df_falt_base.iterrows()}
+        df_falt_view = df_falt_base.set_index("Id_Receta")[
+            ["Familia", "Producto", "Stock_ERP", "Conteo_Real", "Faltan", "Regalo_Degust", "Descarte_Merma", "Precio_Unit"]
+        ]
+        df_falt_edit = st.data_editor(
+            df_falt_view,
+            use_container_width=True,
+            disabled=["Familia", "Producto", "Stock_ERP", "Conteo_Real", "Faltan"],
+            column_config={
+                "Familia": "Familia",
+                "Producto": "Producto",
+                "Stock_ERP": st.column_config.NumberColumn("ERP", format="%d"),
+                "Conteo_Real": st.column_config.NumberColumn("Real", format="%d"),
+                "Faltan": st.column_config.NumberColumn("Faltan", format="%d"),
+                "Regalo_Degust": st.column_config.NumberColumn("🎁 Regalo", min_value=0, step=1, format="%d"),
+                "Descarte_Merma": st.column_config.NumberColumn("🗑️ Descarte", min_value=0, step=1, format="%d"),
+                "Precio_Unit": st.column_config.NumberColumn("Precio Venta ($)", min_value=0.0, step=100.0, format="$ %.0f"),
+            },
+            key=f"niv_falt_editor_{niv_ver}",
+        )
+
+        errores_asig = []
+        preview_items = []
+        tot_vta_env, tot_vta_monto, tot_reg_env, tot_mer_env, tot_costo_mer = 0, 0.0, 0, 0, 0.0
+        for rid_idx, r_f in df_falt_edit.iterrows():
+            rid = str(rid_idx)
+            meta = meta_por_id[rid]
+            faltan = int(meta_falt[rid]["Faltan"])
+            reg = max(0, int(round(float(r_f.get("Regalo_Degust", 0) or 0))))
+            mer = max(0, int(round(float(r_f.get("Descarte_Merma", 0) or 0))))
+            p_unit = max(0.0, float(r_f.get("Precio_Unit", meta["Precio_Venta"]) or 0.0))
+
+            if reg + mer > faltan:
+                errores_asig.append(
+                    f"**{meta['Producto']}**: Regalos ({reg}) + Descartes ({mer}) suman {reg + mer}, pero solo faltan {faltan} envases."
+                )
+                continue
+
+            vta = faltan - reg - mer
+            gram_g = float(meta["Gramaje_g"]) if float(meta["Gramaje_g"]) > 0 else 100.0
+            costo_env = (gram_g / 1000.0) * float(meta["Costo_KG_Ref"])
+            tot_vta_env += vta
+            tot_vta_monto += vta * p_unit
+            tot_reg_env += reg
+            tot_mer_env += mer
+            tot_costo_mer += (reg + mer) * costo_env
+            preview_items.append({
+                "Id_Receta": rid,
+                "Producto": meta["Producto"],
+                "Gramaje_g": gram_g,
+                "Venta_Feria": vta,
+                "Precio_Unit": p_unit,
+                "Subtotal_Feria": round(vta * p_unit, 2),
+                "Regalo_Degust": reg,
+                "Descarte_Merma": mer,
+                "Nuevo_Stock_ERP": int(meta_falt[rid]["Conteo_Real"]),
+            })
+
+        for err_msg in errores_asig:
+            st.error(err_msg)
+
+        if not errores_asig and preview_items:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("🛒 Venta Feria", f"{tot_vta_env} env", delta=f"$ {tot_vta_monto:,.0f}")
+            m2.metric("🎁 Regalos / Degust.", f"{tot_reg_env} env")
+            m3.metric("🗑️ Descartes / Mermas", f"{tot_mer_env} env")
+            m4.metric("📉 Costo Regalos/Mermas", f"$ {tot_costo_mer:,.0f}")
+
+            with st.expander("👁️ Ver resumen exacto antes de guardar", expanded=False):
+                st.dataframe(
+                    pd.DataFrame(preview_items)[
+                        ["Producto", "Venta_Feria", "Precio_Unit", "Subtotal_Feria", "Regalo_Degust", "Descarte_Merma", "Nuevo_Stock_ERP"]
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Venta_Feria": st.column_config.NumberColumn("🛒 Venta Feria", format="%d env"),
+                        "Precio_Unit": st.column_config.NumberColumn("Precio Unit.", format="$ %.0f"),
+                        "Subtotal_Feria": st.column_config.NumberColumn("Subtotal $", format="$ %,.0f"),
+                        "Regalo_Degust": st.column_config.NumberColumn("🎁 Regalo", format="%d"),
+                        "Descarte_Merma": st.column_config.NumberColumn("🗑️ Descarte", format="%d"),
+                        "Nuevo_Stock_ERP": st.column_config.NumberColumn("Nuevo Stock", format="%d env"),
+                    },
+                )
+
+            if st.button("✅ Nivelar Stock y Registrar Ventas / Movimientos", type="primary", use_container_width=True, key="btn_confirmar_nivelacion"):
+                with st.spinner("Sincronizando con RojoMalbec DB y descontando lotes por FIFO..."):
+                    df_lp_f = load_data("lotes_produccion")
+                    df_v_f = load_data("ventas")
+                    df_r_f = load_data("recetas")
+                    df_lotes_disp = calcular_lotes_terminados_disponibles(df_lp_f, df_v_f, df_r_f, incluir_archivados=False)
+
+                    ts_rem = datetime.now().strftime("%y%m%d-%H%M")
+                    fecha_v_str = f"{fecha_niv.strftime('%Y-%m-%d')} {datetime.now().strftime('%H:%M:%S')}"
+                    cli_feria_txt = cliente_feria.strip() or "Feria / Venta Directa"
+                    rem_feria = f"FER-{ts_rem}"
+                    rem_regalo = f"REG-{ts_rem}"
+                    rem_merma = f"MER-{ts_rem}"
+
+                    filas_nuevas = []
+                    for it in preview_items:
+                        if it["Venta_Feria"] > 0:
+                            filas_nuevas.extend(descontar_ventas_fifo_lotes(
+                                nombre_producto=it["Producto"],
+                                id_receta=it["Id_Receta"],
+                                cantidad_envases=it["Venta_Feria"],
+                                df_lotes_disp=df_lotes_disp,
+                                df_r=df_r_f,
+                                precio_unit_cliente=it["Precio_Unit"],
+                                cliente=cli_feria_txt,
+                                forma_pago=pago_feria,
+                                vendedor="Feria",
+                                remito_id=rem_feria,
+                                fecha_venta=fecha_v_str,
+                                gramaje_fallback=it["Gramaje_g"],
+                            ))
+                        if it["Regalo_Degust"] > 0:
+                            filas_nuevas.extend(descontar_ventas_fifo_lotes(
+                                nombre_producto=it["Producto"],
+                                id_receta=it["Id_Receta"],
+                                cantidad_envases=it["Regalo_Degust"],
+                                df_lotes_disp=df_lotes_disp,
+                                df_r=df_r_f,
+                                precio_unit_cliente=0.0,
+                                cliente="Regalo / Degustación",
+                                forma_pago="Sin Cargo",
+                                vendedor="Ajuste Stock (Regalo)",
+                                remito_id=rem_regalo,
+                                fecha_venta=fecha_v_str,
+                                precio_base_rm_unit=0.0,
+                                gramaje_fallback=it["Gramaje_g"],
+                            ))
+                        if it["Descarte_Merma"] > 0:
+                            filas_nuevas.extend(descontar_ventas_fifo_lotes(
+                                nombre_producto=it["Producto"],
+                                id_receta=it["Id_Receta"],
+                                cantidad_envases=it["Descarte_Merma"],
+                                df_lotes_disp=df_lotes_disp,
+                                df_r=df_r_f,
+                                precio_unit_cliente=0.0,
+                                cliente="Descarte / Merma",
+                                forma_pago="Merma",
+                                vendedor="Ajuste Stock (Descarte)",
+                                remito_id=rem_merma,
+                                fecha_venta=fecha_v_str,
+                                precio_base_rm_unit=0.0,
+                                gramaje_fallback=it["Gramaje_g"],
+                            ))
+
+                    if filas_nuevas:
+                        append_data("ventas", pd.DataFrame(filas_nuevas))
+                        st.session_state["ctrl_conteos_csv"] = {}
+                        st.session_state["ctrl_csv_cleared"] = st.session_state.get("ctrl_csv_sig")
+                        st.session_state["ctrl_niv_ver"] = st.session_state.get("ctrl_niv_ver", 0) + 1
+                        rems = sorted({f["Remito_ID"] for f in filas_nuevas})
+                        st.success(f"✅ Stock nivelado con éxito. Movimientos guardados ({', '.join(rems)}).")
+                        st.rerun()
+
+    # --- BLOQUE B: SOBRANTES (CONTEO REAL > STOCK ERP) ---
+    if sobrantes_rows:
+        st.divider()
+        st.markdown("#### 📦 Sobrantes Detectados (Conteo Real mayor que ERP)")
+        st.caption("Estos productos tienen más envases en el estante que los cargados en la ERP. Creá un lote de ajuste positivo para sumarlos al stock.")
+        df_sobr = pd.DataFrame(sobrantes_rows)
+        st.dataframe(
+            df_sobr[["Familia", "Codigo", "Producto", "Stock_ERP", "Conteo_Real", "Sobrante"]],
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "Stock_ERP": st.column_config.NumberColumn("Stock ERP", format="%d env"),
+                "Conteo_Real": st.column_config.NumberColumn("Conteo Real", format="%d env"),
+                "Sobrante": st.column_config.NumberColumn("➕ Sobran", format="+%d env"),
+            },
+        )
+        if st.button("➕ Crear Lotes de Ajuste Positivo", key="btn_ajuste_sobrantes", use_container_width=True):
+            with st.spinner("Cargando lotes de ajuste en RojoMalbec DB..."):
+                _ = load_data("lotes_produccion")
+                nuevos_lotes = construir_filas_lotes_ajuste(df_sobr)
+                if nuevos_lotes:
+                    append_data("lotes_produccion", pd.DataFrame(nuevos_lotes))
+                    st.session_state["ctrl_conteos_csv"] = {}
+                    st.session_state["ctrl_csv_cleared"] = st.session_state.get("ctrl_csv_sig")
+                    st.session_state["ctrl_niv_ver"] = st.session_state.get("ctrl_niv_ver", 0) + 1
+                    st.success(f"✅ Se crearon {len(nuevos_lotes)} lotes de ajuste positivo en Inventario.")
+                    st.rerun()
 
 def render_inventario_tab():
     st.subheader("📦 Inventario de Productos Terminados")
@@ -98,48 +417,52 @@ def render_inventario_tab():
 
             st.divider()
 
-            # Filtros visuales en pantalla
-            fc1, fc2, fc3 = st.columns([2, 1.4, 1.4])
-            busqueda = fc1.text_input("🔍 Buscar producto o código", "", key="ctrl_visual_q")
-            fam_sel = fc2.selectbox(
-                "Familia",
-                ["🏠 Todas", "🧂 Sales", "🌿 Blends", "🌶️ Pimientas", "🍵 Tés"],
-                key="ctrl_visual_fam",
-            )
-            est_sel = fc3.selectbox(
-                "Estado Stock ERP",
-                ["Todos", "🔴 Sin Stock", "🟡 Bajo (<10)", "🟢 OK"],
-                key="ctrl_visual_est",
-            )
+            with st.expander("📋 Ver listado solo-lectura de Stock ERP y Semáforo", expanded=False):
+                # Filtros visuales en pantalla
+                fc1, fc2, fc3 = st.columns([2, 1.4, 1.4])
+                busqueda = fc1.text_input("🔍 Buscar producto o código", "", key="ctrl_visual_q")
+                fam_sel = fc2.selectbox(
+                    "Familia",
+                    ["🏠 Todas", "🧂 Sales", "🌿 Blends", "🌶️ Pimientas", "🍵 Tés"],
+                    key="ctrl_visual_fam",
+                )
+                est_sel = fc3.selectbox(
+                    "Estado Stock ERP",
+                    ["Todos", "🔴 Sin Stock", "🟡 Bajo (<10)", "🟢 OK"],
+                    key="ctrl_visual_est",
+                )
 
-            df_ver = df_ctrl.copy()
-            if busqueda.strip():
-                q_low = busqueda.strip().lower()
-                df_ver = df_ver[
-                    df_ver["Producto"].str.lower().str.contains(q_low, na=False)
-                    | df_ver["Codigo"].str.lower().str.contains(q_low, na=False)
-                ]
-            if fam_sel != "🏠 Todas":
-                df_ver = df_ver[df_ver["Familia"] == fam_sel]
-            if est_sel != "Todos":
-                df_ver = df_ver[df_ver["Estado"] == est_sel]
+                df_ver = df_ctrl.copy()
+                if busqueda.strip():
+                    q_low = busqueda.strip().lower()
+                    df_ver = df_ver[
+                        df_ver["Producto"].str.lower().str.contains(q_low, na=False)
+                        | df_ver["Codigo"].str.lower().str.contains(q_low, na=False)
+                    ]
+                if fam_sel != "🏠 Todas":
+                    df_ver = df_ver[df_ver["Familia"] == fam_sel]
+                if est_sel != "Todos":
+                    df_ver = df_ver[df_ver["Estado"] == est_sel]
 
-            cols_vista = ["Familia", "Codigo", "Producto", "Gramaje_g", "Stock_ERP_Envases", "Estado", "Lotes_ERP"]
-            st.dataframe(
-                df_ver[cols_vista],
-                use_container_width=True,
-                hide_index=True,
-                height=520,
-                column_config={
-                    "Familia": "Familia",
-                    "Codigo": "Código",
-                    "Producto": "Producto",
-                    "Gramaje_g": st.column_config.NumberColumn("Envase (g)", format="%d g"),
-                    "Stock_ERP_Envases": st.column_config.NumberColumn("Stock ERP (Env.)", format="%d env"),
-                    "Estado": "Semáforo",
-                    "Lotes_ERP": "Lotes Activos",
-                },
-            )
+                cols_vista = ["Familia", "Codigo", "Producto", "Gramaje_g", "Stock_ERP_Envases", "Estado", "Lotes_ERP"]
+                st.dataframe(
+                    df_ver[cols_vista],
+                    use_container_width=True,
+                    hide_index=True,
+                    height=420,
+                    column_config={
+                        "Familia": "Familia",
+                        "Codigo": "Código",
+                        "Producto": "Producto",
+                        "Gramaje_g": st.column_config.NumberColumn("Envase (g)", format="%d g"),
+                        "Stock_ERP_Envases": st.column_config.NumberColumn("Stock ERP (Env.)", format="%d env"),
+                        "Estado": "Semáforo",
+                        "Lotes_ERP": "Lotes Activos",
+                    },
+                )
+
+            st.divider()
+            _render_nivelacion_stock(df_ctrl, df_r)
 
     if df_lp.empty:
         with tab_resumen:
@@ -152,31 +475,17 @@ def render_inventario_tab():
     with tab_resumen:
         st.markdown("### Stock Disponible por Producto")
         
-        # FIX BUG #5: Calcular frascos disponibles LOTE POR LOTE (sin promediar gramaje)
-        # 1. Calcular KG vendidos por lote
-        ventas_kg_por_lote = df_v.groupby("Lote_Produccion")["Cantidad_Vendida_KG"].sum().to_dict() if not df_v.empty else {}
-        
-        # 2. Calcular por cada lote: KG disponibles y frascos disponibles (con SU gramaje)
-        df_lp["KG_Vendidos"] = df_lp["Lote_Produccion"].map(ventas_kg_por_lote).fillna(0)
-        df_lp["KG_Disponibles"] = df_lp["Kilos_Producidos"] - df_lp["KG_Vendidos"]
-        
-        def calc_frascos_lote(row):
-            gramaje = float(row.get("Gramaje_Por_Envase", 0))
-            kg_disp = float(row.get("KG_Disponibles", 0))
-            if gramaje > 0 and kg_disp > 0:
-                return int((kg_disp * 1000) / gramaje)
-            return 0
-        
-        df_lp["Envases_Disponibles"] = df_lp.apply(calc_frascos_lote, axis=1)
-        df_lp["Valor_Lote"] = df_lp["KG_Disponibles"] * df_lp["Costo_Unitario_KG"]
-        
-        # 3. Agrupar por producto: SUMAR frascos y kilos reales (NO promediar gramaje)
-        resumen = df_lp.groupby("Producto").agg({
-            "Envases_Disponibles": "sum",
-            "KG_Disponibles": "sum",
-            "Valor_Lote": "sum",
-            "Gramaje_Por_Envase": "first"  # Solo para referencia visual (gramaje del lote más reciente)
-        }).reset_index()
+        df_disp_res = calcular_lotes_terminados_disponibles(df_lp, df_v, df_r, incluir_archivados=True)
+        if not df_disp_res.empty:
+            df_disp_res["Valor_Lote"] = df_disp_res["KG_Disponibles"] * df_disp_res["Costo_Unitario_KG"]
+            resumen = df_disp_res.groupby("Producto").agg({
+                "Envases_Disponibles": "sum",
+                "KG_Disponibles": "sum",
+                "Valor_Lote": "sum",
+                "Gramaje_Por_Envase": "first"
+            }).reset_index()
+        else:
+            resumen = pd.DataFrame(columns=["Producto", "Envases_Disponibles", "KG_Disponibles", "Valor_Lote", "Gramaje_Por_Envase"])
         
         resumen = resumen.rename(columns={"KG_Disponibles": "Stock_KG", "Valor_Lote": "Valor_Stock"})
         

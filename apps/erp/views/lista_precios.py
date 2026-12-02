@@ -42,10 +42,9 @@ def normalizar_nombre(nombre):
 CAT_ORDER = {
     "🧂 Sales": 1,
     "🌿 Blends": 2,
-    "💚 Vital": 3,
+    "🌶️ Pimientas": 3,
     "🍵 Tés": 4,
-    "🍹 Mocktails": 5,
-    "🌶️ Pimientas": 6
+    "🍹 Mocktails": 5
 }
 
 def detectar_categoria(nombre_producto):
@@ -53,9 +52,7 @@ def detectar_categoria(nombre_producto):
     nombre = str(nombre_producto).lower()
     if "sal " in nombre or nombre.startswith("sal"):
         return "🧂 Sales"
-    elif "vital" in nombre:
-        return "💚 Vital"
-    elif "té " in nombre or "te " in nombre or "rooibos" in nombre or "karak" in nombre:
+    elif "té " in nombre or "te " in nombre or "rooibos" in nombre or "karak" in nombre or "cacao" in nombre:
         return "🍵 Tés"
     elif "mocktail" in nombre:
         return "🍹 Mocktails"
@@ -134,15 +131,6 @@ CATALOGO_DESCRIPCIONES = {
     "blend kebab y dip": "Marinado mediterraneo con menta y sumac. Para brochetas o salsas de yogurt frescas.",
     "jerk jamaica": "Ritmo del Caribe. Rub intenso para carbon; ideal para pollo, cerdo y pescados al grill.",
     "caldo de autor": "Fondo Umami de Huerta & Bosque (0% Sal Agregada). Shiitake, Hongo de Pino y Hierbas para sopas, arroces y guisos.",
-    
-    # === LINEA VITAL (0% Sodio) ===
-    "vital caldo": "Puro Umami 0% Sodio. Concentrado de shiitake y levadura para sopas y arroces saludables.",
-    "vital italia": "0% Sodio - Alma Mediterranea con tomate y albahaca. Para pastas y risottos intensos.",
-    "vital india": "0% Sodio - Especias de Oriente. Ideal para currys, salteados y platos con coco.",
-    "vital parrillera": "0% Sodio - Potenciador parrillero con pimenton ahumado. Para carnes o vegetales al grill.",
-    "vital criollo": "0% Sodio - Esencia Argentina con laurel y verdeo. Para empanadas, guisos y estofados.",
-    "vital citrus": "0% Sodio - Citricos y Hierbas. Realza pescados, aves y ensaladas frescas.",
-    "vital tipo queso": "0% Sodio - Sabor Parmesano con sesamo tostado. Para polentas, pastas y gratinados.",
     
     # === PIMIENTAS DE AUTOR ===
     "pimienta negra de autor": "Tierra, sal y humo. Blend de Pimienta Larga con cardamomo negro para carnes intensas.",

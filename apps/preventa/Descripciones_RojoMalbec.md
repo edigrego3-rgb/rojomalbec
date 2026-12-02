@@ -617,15 +617,6 @@ Tip del blender: Calentar el vino con el blend a fuego muy lento (idealmente a 7
 
 ---
 
-# ═══════════════════════════════════════════════════════════════
-# 💚 LÍNEA VITAL - 0% SODIO (7 productos)
-# Para personas con hipertensión o dietas sin sal
-# ═══════════════════════════════════════════════════════════════
-
-> **⚠️ IMPORTANTE:** Todos los productos de la Línea Vital son **0% SODIO**. Utilizan **levadura nutricional** y **hongos** (shiitake y pino) para generar umami natural, reemplazando completamente la sal. Ideales para **hipertensos** y personas que deben reducir su consumo de sodio.
-
----
-
 ## Caldo de Autor 🍲
 
 🍄 CALDO DE AUTOR — Fondo Umami de Huerta & Bosque · 0% Sal Agregada · Rojo Malbec
@@ -637,77 +628,6 @@ Concentrado artesanal 100% vegetal y sin sal agregada, pensado como fondo de oll
 Modo de uso: Disolver 1 cucharada sopera (10–15 g) por litro en olla con cocción y aceite. Ideal para sopas caseras, arroces, risottos, lentejas, polenta, purés y rellenos.
 
 📦 Envase 50g · 0% Sal Agregada · Muy bajo en sodio · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
----
-
-## Vital Italia 🇮🇹
-
-El umami mediterráneo sin sal. Perfecto para la cocina italiana donde el sabor de hongos y tomate se potencian mutuamente.
-
-**Ingredientes:** Levadura nutricional, hongos shiitake, hongos de pino, tomate deshidratado, albahaca, orégano, ajo
-
-**Técnica:** Micronización de hongos. Incorporar a la salsa de tomate AL FINAL para que los hongos no pierdan nota terrosa.
-
-**Uso:** Pastas, risottos, pizzas. Increíble sobre focaccia recién salida del horno.
-
----
-
-## Vital India 🇮🇳
-
-El curry sin sal. La cúrcuma y el hongo de pino se potencian mutuamente en color y profundidad umami, manteniendo el perfil especiado del subcontinente.
-
-**Ingredientes:** Levadura nutricional, hongos shiitake, hongos de pino, cúrcuma en raíz, jengibre, coriandro, canela quebrada
-
-**Técnica:** Micronización de hongos. Liberación inmediata del quinto sabor (umami).
-
-**Uso:** Currys, salteados de vegetales (wok), platos con leche de coco.
-
----
-
-## Vital Parrilera 🥩
-
-El potenciador parrillero serio sin sodio. Al introducir puerro y coriandro, el sabor del shiitake no se pierde sino que se proyecta. La nota ahumada es el hilo conductor.
-
-**Ingredientes:** Levadura nutricional, pimentón español ahumado, hongos shiitake, hongos de pino, puerro deshidratado, ají molido, azúcar mascabo, comino, pimienta verde, coriandro
-
-**Uso parrillero:** Frotar en carnes rojas o tofu antes de asar. Mezclar con aceite para pasta y pincelar al final.
-
-**Veggie:** Perfecto para "curar" hongos frescos a la plancha.
-
----
-
-## Vital Criollo 🇦🇷
-
-Un sazonador de cobertura criollo de vanguardia. La molienda diferencial crea una base invisible que funde en el alimento mientras las escamas de verdeo aportan estética artesanal.
-
-**Ingredientes:** Levadura nutricional, hongos shiitake, ají molido, cebolla de verdeo, pimentón nacional, laurel, ñaco, pimienta verde
-
-**Técnica:** Molienda diferencial: base de hongos micronizada + escamas visibles de verdeo y ají para estética artesanal.
-
-**Uso:** Carnes rojas, cerdo, pollo, rellenos de empanadas, guisos de legumbres, vegetales salteados.
-
----
-
-## Vital Citrus 🍋
-
-Un "Lemon Pepper" de ingeniería sin sodio. La clave es el Sumac como puente de acidez y la Pimienta Verde como brillo aromático.
-
-**Ingredientes:** Levadura nutricional, hongos shiitake, cáscara de limón deshidratada, sumac, tomillo, pimienta verde
-
-**Control calidad:** Probar en yogurt natural. No debe picar; la acidez del limón debe ser el ataque inicial.
-
-**Uso:** Pescados, aves, vegetales al vapor, terminación de ensaladas.
-
----
-
-## Vital Tipo Queso - Perfil Parmesano Reserva 🧀
-
-Mimetismo sensorial >95% sin sodio. La cúrcuma a 7g logra un tono crema auténtico. Producto funcional para salud cardiovascular que replica la experiencia del parmesano rallado.
-
-**Ingredientes:** Levadura nutricional, hongos shiitake, hongos de pino, mostaza amarilla, leche en polvo, semillas de sésamo blanco tostado, cúrcuma en raíz, ácido láctico
-
-**Técnica:** Sésamo tostado hasta punto avellana claro, molido en pulsos cortos. No sobremezclar.
-
-**Uso:** Mantecatura (risottos, polentas), Cacio e Pepe, gratinados, costra dorada en vegetales al horno.
 
 ---
 
@@ -829,13 +749,11 @@ El carácter de la tierra con el brillo del sol. Un té de guarda con alma de vi
 
 | Categoría | Cantidad | Destacado |
 |-----------|----------|-----------|
-| Sales Gourmet | 9 | Técnicas ancestrales, fermentación, ahumado |
-| Blends Especiados | 21 | Del mundo + nuevas creaciones (Sloopy Joe, Ranch, Montreal, Kebab, Jerk) |
-| Línea Vital (0% Sodio) | 7 | Para hipertensos - Hongos + Levadura |
+| Sales Gourmet | 11 | Técnicas ancestrales, fermentación, ahumado, Poulet Rôti |
+| Blends Especiados | 22 | Del mundo + nuevas creaciones (Caldo de Autor, Vadouvan, Sloopy Joe, Ranch, Jerk) |
 | Pimientas de Autor | 3 | Para molinillo, perfiles únicos |
 | Bases Mocktails | 3 | Siropes y cócteles sin alcohol |
-| Tés de Autor | 3 | Rooibos, Karak, Pu-Erh |
-| **TOTAL** | **46** | |
+| Tés de Autor | 4 | Rooibos, Karak, Pu-Erh, Zoco |
 
 ---
 
@@ -896,4 +814,16 @@ Un té verde de calidad superior combinado con el dulzor del durazno, manzana, e
 **El alma de Sudáfrica en una taza.**
 Una infusión dulce, sedosa y naturalmente libre de cafeína. Un blend que combina rooibos premium con cáscara de naranja dulce, canela, y manzanilla. Reconfortante, ideal para beber de noche o relajar los sentidos.
 * **Ingredientes:** Rooibos premium, cáscara de naranja dulce, canela, manzanilla.
+
+## Sal Marina Poulet Rôti 🐔
+**El secreto del pollo francés estilo rôtisserie.**
+Condimento artesanal diseñado para salmuera seca (*dry brining*) en aves enteras, presas y papas rústicas. Combina sal marina con estragón francés, ajedrea, mostaza amarilla, pimentón dulce, cebolla morada, ajo, coriandro y semillas de apio para lograr carne bien jugosa, dorado parejo y piel crocante.
+* **Ingredientes:** Sal marina entrefina, ajedrea, estragón, mostaza amarilla, pimentón dulce, tomillo, cebolla morada, ajo granulado, pimienta blanca, coriandro, semillas de apio y laurel. *(Contiene mostaza y apio).*
+* **Ideal para:** Pollo entero al horno o spiedo, pechugas a la plancha, papas rústicas al horno y mantecas saborizadas.
+
+## Vadouvan 🇫🇷
+**El curry francés con cebolla tostada y especias doradas.**
+Inspirado en el tradicional curry franco-indio de Pondicherry. Una mezcla compleja, dulce, tostada y sin picor agresivo donde la cebolla crispy y el coriandro se funden con cúrcuma, comino, fenogreco, mostaza negra, comino negro y cáscara de limón.
+* **Ingredientes:** Cebolla crispy, coriandro, arroz parborizado, cúrcuma en raíz, comino, mostaza negra, semillas de hinojo, lentejas turcas, fenogreco, cebolla morada, ajo granulado, comino negro, pimienta negra, cáscara de limón y laurel. *(Contiene mostaza).*
+* **Ideal para:** Saltear vegetales asados, pollo, pescados blancos, mantecas compuestas, cremas y sopas de zapallo.
 

@@ -73,8 +73,13 @@ def clean_pdf_text(text):
 def construir_tabla_control_stock(df_r, df_lp, df_v):
     """
     Construye una tabla limpia con todos los productos activos ordenados por familia
-    y su stock real calculado por Id_Receta (lotes producidos minus ventas).
+    y su stock real calculado por Id_Receta (lotes producidos menos ventas), unificado con el ERP.
     """
+    from modules.data_manager import (
+        normalizar_nombre_clave,
+        calcular_lotes_terminados_disponibles,
+    )
+
     if df_r is None or df_r.empty:
         return pd.DataFrame()
 
@@ -82,49 +87,48 @@ def construir_tabla_control_stock(df_r, df_lp, df_v):
     if "Archivada" in df_act.columns:
         df_act = df_act[df_act["Archivada"].astype(str).str.strip().str.lower() != "true"]
 
-    # Preparar stock por lote (KG_Disponibles y Envases_Disponibles)
+    # Preparar stock por lote reutilizando el cálculo unificado (sin errores de coma flotante)
+    df_lotes_disp = calcular_lotes_terminados_disponibles(df_lp, df_v, df_r, incluir_archivados=False)
     lotes_por_id = {}
-    if df_lp is not None and not df_lp.empty:
-        lp = df_lp.copy()
-        lp["Kilos_Producidos"] = lp.get("Kilos_Producidos", 0).apply(_to_float)
-        lp["Gramaje_Por_Envase"] = lp.get("Gramaje_Por_Envase", 0).apply(_to_float)
-
-        ventas_por_lote = {}
-        if df_v is not None and not df_v.empty and "Lote_Produccion" in df_v.columns:
-            dv = df_v.copy()
-            dv["Cantidad_Vendida_KG"] = dv.get("Cantidad_Vendida_KG", 0).apply(_to_float)
-            ventas_por_lote = dv.groupby("Lote_Produccion")["Cantidad_Vendida_KG"].sum().to_dict()
-
-        for _, row in lp.iterrows():
-            lote_cod = str(row.get("Lote_Produccion", "")).strip()
-            rid = str(row.get("Id_Receta", "")).strip()
-            kg_prod = float(row["Kilos_Producidos"])
-            kg_vend = float(ventas_por_lote.get(lote_cod, 0.0))
-            kg_disp = max(0.0, kg_prod - kg_vend)
-            gram_lote = float(row["Gramaje_Por_Envase"])
-            env_disp = int((kg_disp * 1000.0) / gram_lote) if (gram_lote > 0 and kg_disp > 0) else 0
-            if env_disp <= 0:
+    lotes_por_nom = {}
+    if df_lotes_disp is not None and not df_lotes_disp.empty:
+        for _, row in df_lotes_disp.iterrows():
+            env_disp = int(row.get("Envases_Disponibles", 0))
+            kg_disp = float(row.get("KG_Disponibles", 0.0))
+            if env_disp <= 0 and kg_disp <= 0.0005:
                 continue
-            bucket = lotes_por_id.setdefault(rid, {"env": 0, "kg": 0.0, "lotes": []})
+            rid = str(row.get("Id_Receta", "")).strip()
+            nom_k = normalizar_nombre_clave(row.get("Producto", ""))
+            lote_cod = str(row.get("Lote_Produccion", "")).strip()
+            costo_kg = float(row.get("Costo_Unitario_KG", 0.0))
+
+            target_dict = lotes_por_id if rid else lotes_por_nom
+            target_key = rid if rid else nom_k
+            bucket = target_dict.setdefault(target_key, {"env": 0, "kg": 0.0, "lotes": [], "costos": []})
             bucket["env"] += env_disp
             bucket["kg"] += kg_disp
             bucket["lotes"].append(f"{lote_cod} ({env_disp})")
+            if costo_kg > 0:
+                bucket["costos"].append(costo_kg)
 
     filas = []
     for _, r in df_act.iterrows():
-        rid = str(r.get("Id", "")).strip()
+        rid_num = int(_to_float(r.get("Id", 0)))
+        rid = str(rid_num) if rid_num > 0 else str(r.get("Id", "")).strip()
         nom = str(r.get("Nombre", "")).strip()
         if not nom:
             continue
         cod = str(r.get("Codigo", "")).strip()
         gramaje = int(_to_float(r.get("Gramaje_Venta", 0)))
+        precio_vta = _to_float(r.get("Precio_Venta", 0.0))
         vis_b2b = str(r.get("Visible_B2B", "")).strip().upper() in ("1", "TRUE", "SI", "SÍ", "YES")
 
         fam_ord, fam_plain, fam_emoji = clasificar_familia_producto(nom)
-        info_lote = lotes_por_id.get(rid, {"env": 0, "kg": 0.0, "lotes": []})
+        info_lote = lotes_por_id.get(rid) or lotes_por_nom.get(normalizar_nombre_clave(nom)) or {"env": 0, "kg": 0.0, "lotes": [], "costos": []}
         stock_env = int(info_lote["env"])
         stock_kg = round(float(info_lote["kg"]), 2)
         detalle_lotes = ", ".join(info_lote["lotes"]) if info_lote["lotes"] else "Sin lote activo"
+        costo_ref = round(sum(info_lote["costos"]) / len(info_lote["costos"]), 2) if info_lote["costos"] else 0.0
 
         if stock_env <= 0:
             estado = "🔴 Sin Stock"
@@ -141,6 +145,8 @@ def construir_tabla_control_stock(df_r, df_lp, df_v):
             "Codigo": cod,
             "Producto": nom,
             "Gramaje_g": gramaje,
+            "Precio_Venta": round(precio_vta, 2),
+            "Costo_KG_Ref": costo_ref,
             "Stock_ERP_Envases": stock_env,
             "Stock_ERP_KG": stock_kg,
             "Lotes_ERP": detalle_lotes,
@@ -152,6 +158,145 @@ def construir_tabla_control_stock(df_r, df_lp, df_v):
     if not df_out.empty:
         df_out = df_out.sort_values(["Orden_Familia", "Producto"], kind="mergesort").reset_index(drop=True)
     return df_out
+
+
+def parsear_csv_conteo_celular(raw_bytes, df_ctrl):
+    """
+    Lee el archivo CSV exportado desde la Web-App del celular (separado por ';' o ',')
+    y devuelve ({id_receta: conteo_real_int}, cantidad_leida, errores).
+    """
+    import csv
+    from modules.data_manager import normalizar_nombre_clave
+
+    texto = None
+    for enc in ("utf-8-sig", "utf-8", "latin-1"):
+        try:
+            texto = raw_bytes.decode(enc)
+            break
+        except Exception:
+            continue
+    if not texto or not texto.strip():
+        return {}, 0, "El archivo CSV está vacío."
+
+    sample = "\n".join(texto.splitlines()[:5])
+    sep = ";" if sample.count(";") >= sample.count(",") else ","
+    reader = csv.DictReader(io.StringIO(texto), delimiter=sep)
+    if not reader.fieldnames:
+        return {}, 0, "No se detectaron columnas válidas en el CSV."
+
+    # Mapear columnas tolerando nombres de cabecera con espacios o tildes
+    fields_map = {_norm_txt(f).replace(" ", "_"): f for f in reader.fieldnames if f}
+    col_id = fields_map.get("id_receta")
+    col_cod = fields_map.get("codigo")
+    col_prod = fields_map.get("producto")
+    col_real = fields_map.get("conteo_real") or fields_map.get("cant_envasada_real") or fields_map.get("real")
+    if not col_real:
+        return {}, 0, "No se encontró la columna 'Conteo_Real' en el archivo."
+
+    by_id = set()
+    by_cod = {}
+    by_nom = {}
+    if df_ctrl is not None and not df_ctrl.empty:
+        for _, r in df_ctrl.iterrows():
+            rid = str(r["Id_Receta"]).strip()
+            if rid:
+                by_id.add(rid)
+            c_norm = _norm_txt(r.get("Codigo", ""))
+            p_norm = normalizar_nombre_clave(r.get("Producto", ""))
+            if c_norm and c_norm not in by_cod:
+                by_cod[c_norm] = rid
+            if p_norm:
+                by_nom[p_norm] = rid
+
+    conteos = {}
+    for row in reader:
+        val_raw = row.get(col_real, "")
+        if val_raw is None or str(val_raw).strip() == "":
+            continue
+        cant_val = int(round(max(0.0, _to_float(val_raw, 0.0))))
+        rid = None
+        if col_id:
+            cand_id = str(row.get(col_id, "")).strip()
+            if cand_id in by_id:
+                rid = cand_id
+        if not rid and col_prod:
+            rid = by_nom.get(normalizar_nombre_clave(row.get(col_prod, "")))
+        if not rid and col_cod:
+            rid = by_cod.get(_norm_txt(row.get(col_cod, "")))
+        if rid:
+            conteos[rid] = cant_val
+
+    return conteos, len(conteos), None
+
+
+def construir_tabla_nivelacion(df_ctrl, conteos_map=None):
+    """
+    Construye la tabla base para comparar el conteo físico (CSV celular o edición
+    manual) contra el Stock ERP y calcular faltantes o sobrantes por producto.
+    """
+    if df_ctrl is None or df_ctrl.empty:
+        return pd.DataFrame()
+
+    conteos_map = conteos_map or {}
+    filas = []
+    for _, row in df_ctrl.iterrows():
+        rid = str(row.get("Id_Receta", "")).strip()
+        stock_erp = int(_to_float(row.get("Stock_ERP_Envases", 0), 0))
+        contado_csv = rid in conteos_map
+        conteo_real = int(conteos_map[rid]) if contado_csv else stock_erp
+        filas.append({
+            "Id_Receta": rid,
+            "Familia": str(row.get("Familia", "")),
+            "Codigo": str(row.get("Codigo", "")),
+            "Producto": str(row.get("Producto", "")),
+            "Gramaje_g": int(_to_float(row.get("Gramaje_g", 0), 0)),
+            "Precio_Venta": round(_to_float(row.get("Precio_Venta", 0.0), 0.0), 2),
+            "Costo_KG_Ref": round(_to_float(row.get("Costo_KG_Ref", 0.0), 0.0), 2),
+            "Stock_ERP": stock_erp,
+            "Conteo_Real": conteo_real,
+            "Diferencia": conteo_real - stock_erp,
+            "Origen": "📱 CSV Celular" if contado_csv else "ERP actual",
+        })
+    return pd.DataFrame(filas)
+
+
+def construir_filas_lotes_ajuste(df_sobrantes, fecha_str=None, ts_slug=None):
+    """
+    Construye las filas nuevas para 'lotes_produccion' cuando el conteo físico
+    supera al stock registrado en la ERP (ajuste positivo de inventario).
+    """
+    if df_sobrantes is None or df_sobrantes.empty:
+        return []
+    now = datetime.now()
+    if fecha_str is None:
+        fecha_str = now.strftime("%Y-%m-%d %H:%M")
+    if ts_slug is None:
+        ts_slug = now.strftime("%y%m%d%H%M")
+
+    nuevas = []
+    for _, r in df_sobrantes.iterrows():
+        sobran = int(_to_float(r.get("Sobrante", 0), 0))
+        if sobran <= 0:
+            continue
+        rid_num = _to_float(r.get("Id_Receta", 0), 0.0)
+        rid_str = str(int(rid_num)) if rid_num > 0 else "0"
+        gramaje = _to_float(r.get("Gramaje_g", 0), 0.0)
+        if gramaje <= 0:
+            gramaje = 100.0
+        kg_adj = round((sobran * gramaje) / 1000.0, 4)
+        costo_kg = round(_to_float(r.get("Costo_KG_Ref", 0.0), 0.0), 2)
+        nuevas.append({
+            "Lote_Produccion": f"L ADJ-{ts_slug}-{rid_str}",
+            "Id_Receta": rid_num,
+            "Producto": str(r.get("Producto", "")).strip(),
+            "Kilos_Producidos": kg_adj,
+            "Cantidad_Envases": float(sobran),
+            "Gramaje_Por_Envase": float(gramaje),
+            "Costo_Total_MateriaPrima": round(kg_adj * costo_kg, 2),
+            "Costo_Unitario_KG": costo_kg,
+            "Fecha_Produccion": fecha_str,
+        })
+    return nuevas
 
 
 def generar_excel_control_stock(df_ctrl, fecha_str=None):
@@ -774,12 +919,12 @@ function sendWhatsApp() {{
 }}
 
 function downloadCSV() {{
-  const rows = [["Familia","Codigo","Producto","Envase_g","Stock_ERP","Conteo_Real","Diferencia","Lotes_ERP"]];
+  const rows = [["Id_Receta","Familia","Codigo","Producto","Envase_g","Stock_ERP","Conteo_Real","Diferencia","Lotes_ERP"]];
   ITEMS.forEach(x => {{
     const real = counts[x.id] !== undefined ? parseInt(counts[x.id], 10) : "";
     const dif = real !== "" ? (real - x.erp) : "";
     rows.push([
-      x.famPlain, x.cod, x.nom, x.gram, x.erp, real, dif, x.lotes
+      x.id, x.famPlain, x.cod, x.nom, x.gram, x.erp, real, dif, x.lotes
     ].map(v => `"${{String(v).replace(/"/g, '""')}}"`));
   }});
   const csv = "\\uFEFF" + rows.map(r => r.join(";")).join("\\r\\n");

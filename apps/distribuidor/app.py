@@ -39,61 +39,67 @@ if "carrito_b2b" not in st.session_state:
 
 # --- UTILIDADES PARA IMÁGENES EXACTAMENTE COMO EL ORIGINAL ---
 def buscar_imagenes(nombre_producto):
+    import unicodedata
     images_dir = os.path.join(current_dir, "images")
     if not os.path.exists(images_dir): return None, None
-        
-    term = nombre_producto.lower()
-    if "sloopy joe" in term or "sloppy" in term: term = "sloppyjoe"
-    elif "te ahumado" in term or "té ahumado" in term or "lapsang" in term: term = "salmalbecteahumado"
-    elif "sal al malbec" in term: term = "malbec"
-    elif "sal negra" in term or "hawaiana" in term: term = "hawaiana"
-    elif "ajo a las hierbas" in term: term = "ajohierbas"
-    elif "bbq" in term or "barbacoa" in term: term = "barbacoa"
-    elif "bosque y brasas" in term: term = "bosque"
-    elif "kebab" in term: term = "kebab"
-    elif "panko" in term or "sesamo y limon" in term: term = "sesamo"
-    elif "españa profunda" in term or "espana" in term: term = "espana"
-    elif "glühwein" in term or "gluhwein" in term: term = "gluhwein"
-    elif "mocktail" in term: term = "botanico"
-    elif "panch" in term: term = "panch"
-    elif "criolla deshidratada" in term: term = "criolla"
-    elif "rooibos" in term: term = "rooibos"
-    elif "sal british" in term: term = "british"
-    elif "esvanetian" in term: term = "svanetian"
-    elif "rosas y romero" in term: term = "rosas"
-    elif "del desierto" in term: term = "desierto"
-    elif "vikinga" in term: term = "vikinga"
-    elif "limon y chile" in term: term = "limonchile"
-    elif "queso" in term: term = "queso"
-    elif "parrilera" in term: term = "parrilera"
-    elif "pimienta negra" in term: term = "pimientanegra"
-    elif "pimienta roja" in term: term = "pimientaroja"
-    elif "pimienta verde" in term: term = "pimientaverde"
-    elif "pu erh" in term or "puerh" in term or "pu-erh" in term: term = "tepuerh"
-    elif "mole" in term: term = "molemexicano"
-    elif "burger" in term: term = "burger"
-    elif "jerk" in term: term = "jerk"
-    elif "nanami" in term: term = "nanami"
-    elif "pesto" in term: term = "pesto"
-    elif "za'atar" in term or "zaatar" in term: term = "zaatar"
-    else: term = term.replace(" ", "")
-        
-    term = term.replace("&", "").replace("(", "").replace(")", "").replace("ñ", "n").replace("ü", "u").replace("'", "").replace("ó", "o")
-    
+
+    term_raw = unicodedata.normalize("NFKD", str(nombre_producto).lower())
+    term_raw = "".join(c for c in term_raw if not unicodedata.combining(c))
+    es_te_ahumado = ("te ahumado" in term_raw or "lapsang" in term_raw)
+
+    if "sloopy joe" in term_raw or "sloppy" in term_raw: term = "sloppyjoe"
+    elif es_te_ahumado: term = "salmalbecteahumado"
+    elif "sal al malbec" in term_raw: term = "malbec"
+    elif "poulet" in term_raw: term = "pouletroti"
+    elif "caldo de autor" in term_raw: term = "caldodeautor"
+    elif "sal negra" in term_raw or "hawaiana" in term_raw: term = "hawaiana"
+    elif "ajo a las hierbas" in term_raw: term = "ajohierbas"
+    elif "bbq" in term_raw or "barbacoa" in term_raw: term = "barbacoa"
+    elif "bosque y brasas" in term_raw: term = "bosque"
+    elif "kebab" in term_raw: term = "kebab"
+    elif "panko" in term_raw or "sesamo y limon" in term_raw: term = "sesamo"
+    elif "espana profunda" in term_raw: term = "espana"
+    elif "gluhwein" in term_raw: term = "gluhwein"
+    elif "mocktail" in term_raw: term = "botanico"
+    elif "panch" in term_raw: term = "panch"
+    elif "criolla deshidratada" in term_raw: term = "criolla"
+    elif "rooibos" in term_raw: term = "rooibos"
+    elif "sal british" in term_raw: term = "british"
+    elif "esvanetian" in term_raw: term = "svanetian"
+    elif "rosas y romero" in term_raw: term = "rosas"
+    elif "del desierto" in term_raw: term = "desierto"
+    elif "vikinga" in term_raw: term = "vikinga"
+    elif "limon y chile" in term_raw: term = "limonchile"
+    elif "pimienta negra" in term_raw: term = "pimientanegra"
+    elif "pimienta roja" in term_raw: term = "pimientaroja"
+    elif "pimienta verde" in term_raw: term = "pimientaverde"
+    elif "pu erh" in term_raw or "puerh" in term_raw or "pu-erh" in term_raw: term = "tepuerh"
+    elif "mole" in term_raw: term = "molemexicano"
+    elif "burger" in term_raw: term = "burger"
+    elif "jerk" in term_raw: term = "jerk"
+    elif "nanami" in term_raw: term = "nanami"
+    elif "pesto" in term_raw: term = "pesto"
+    elif "za'atar" in term_raw or "zaatar" in term_raw: term = "zaatar"
+    else: term = term_raw.replace(" ", "")
+
+    term = term.replace("&", "").replace("(", "").replace(")", "").replace("'", "")
+
     archivos_validos = []
     for f in os.listdir(images_dir):
-        f_limpio = f.lower().replace("ñ", "n")
+        f_limpio = unicodedata.normalize("NFKD", f.lower())
+        f_limpio = "".join(c for c in f_limpio if not unicodedata.combining(c))
         if "trasera" in f_limpio or "back" in f_limpio: continue
+        if term == "malbec" and "ahumado" in f_limpio: continue
         f_sin_espacios = f_limpio.replace("_", "").replace(" ", "")
         if term in f_sin_espacios or term in f_limpio.replace("_", " "):
             archivos_validos.append(f)
-            
+
     if not archivos_validos: return None, None
-        
+
     for f in archivos_validos:
         if "clean" in f.lower() or "frontal" in f.lower() or "color" in f.lower() or "premium" in f.lower():
             return os.path.join(images_dir, f), None
-            
+
     return os.path.join(images_dir, archivos_validos[0]), None
 
 

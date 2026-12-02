@@ -279,9 +279,9 @@ def render_produccion_tab():
                         )
                     
                     if st.button("🚀 CONFIRMAR Y REGISTRAR PRODUCCIÓN", key="btn_descargar", type="primary"):
-                        df_sl_current = get_df("stock_log")
-                        df_lp_current = get_df("lotes_produccion")
-                        df_traz_current = get_df("lotes_produccion_det")
+                        df_sl_current = load_data("stock_log")
+                        df_lp_current = load_data("lotes_produccion")
+                        df_traz_current = load_data("lotes_produccion_det")
                         
                         nuevos_descargos = []
                         nuevos_lotes = []

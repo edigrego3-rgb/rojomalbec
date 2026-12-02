@@ -231,7 +231,8 @@ def init_data():
             keys = list(FILES.keys())
             
             try:
-                ranges = [f"'{k}'!A1:Z500" for k in keys]
+                # Leer la hoja completa sin límite artificial de 500 filas (recetas_det/stock_log superan 500)
+                ranges = [f"'{k}'" for k in keys]
                 batch_res = ejecutar_con_reintento(lambda: sh.values_batch_get(ranges))
                 value_ranges = batch_res.get('valueRanges', [])
                 
@@ -247,6 +248,256 @@ def init_data():
 
 def get_df(key): 
     return st.session_state[key]
+
+
+def normalizar_nombre_clave(texto):
+    """Normaliza un nombre de producto quitando tildes, diéresis y espacios extra para cruzar tablas."""
+    import unicodedata
+    if texto is None:
+        return ""
+    s = str(texto).strip().lower().replace("&", " y ")
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+    return " ".join(s.split())
+
+
+def _to_float_safe(val, default=0.0):
+    if val is None or pd.isna(val):
+        return default
+    try:
+        return float(str(val).replace(",", ".").strip() or default)
+    except Exception:
+        return default
+
+
+def construir_indice_recetas(df_r):
+    """Devuelve diccionarios de búsqueda rápida de recetas por Id y por nombre normalizado."""
+    por_id = {}
+    por_nombre = {}
+    if df_r is None or df_r.empty:
+        return por_id, por_nombre
+    for _, r in df_r.iterrows():
+        rec_d = r.to_dict()
+        rid_str = str(int(_to_float_safe(rec_d.get("Id", 0)))) if _to_float_safe(rec_d.get("Id", 0)) > 0 else str(rec_d.get("Id", "")).strip()
+        nom_norm = normalizar_nombre_clave(rec_d.get("Nombre", ""))
+        if rid_str:
+            por_id[rid_str] = rec_d
+        if nom_norm:
+            por_nombre[nom_norm] = rec_d
+    return por_id, por_nombre
+
+
+def calcular_lotes_terminados_disponibles(df_lp, df_v, df_r=None, incluir_archivados=False):
+    """
+    Calcula el stock real disponible de cada lote de producción terminado (Kilos_Producidos - Ventas),
+    vinculando primero por Id_Receta y luego por nombre normalizado, evitando errores de coma flotante.
+    """
+    if df_lp is None or df_lp.empty:
+        return pd.DataFrame()
+
+    por_id, por_nombre = construir_indice_recetas(df_r)
+
+    ventas_por_lote = {}
+    if df_v is not None and not df_v.empty and "Lote_Produccion" in df_v.columns:
+        for _, rv in df_v.iterrows():
+            l_cod = str(rv.get("Lote_Produccion", "")).strip()
+            if l_cod:
+                ventas_por_lote[l_cod] = ventas_por_lote.get(l_cod, 0.0) + _to_float_safe(rv.get("Cantidad_Vendida_KG", 0.0))
+
+    filas = []
+    for _, row in df_lp.iterrows():
+        lote_cod = str(row.get("Lote_Produccion", "")).strip()
+        rid_raw = row.get("Id_Receta", "")
+        rid_num = int(_to_float_safe(rid_raw, 0))
+        rid_str = str(rid_num) if rid_num > 0 else str(rid_raw).strip()
+        prod_raw = str(row.get("Producto", "")).strip()
+        prod_norm = normalizar_nombre_clave(prod_raw)
+
+        rec_match = por_id.get(rid_str) if rid_str else None
+        if rec_match is None and prod_norm:
+            rec_match = por_nombre.get(prod_norm)
+
+        es_archivada = False
+        nombre_oficial = " ".join(prod_raw.split())
+        gramaje_receta = 0.0
+        if rec_match is not None:
+            es_archivada = str(rec_match.get("Archivada", "")).strip().lower() == "true"
+            nombre_oficial = str(rec_match.get("Nombre", nombre_oficial)).strip()
+            gramaje_receta = _to_float_safe(rec_match.get("Gramaje_Venta", 0.0))
+            if rid_str == "" or rid_str == "0":
+                rid_num = int(_to_float_safe(rec_match.get("Id", 0)))
+                rid_str = str(rid_num) if rid_num > 0 else ""
+
+        if not incluir_archivados and es_archivada:
+            continue
+
+        kg_prod = _to_float_safe(row.get("Kilos_Producidos", 0.0))
+        kg_vend = ventas_por_lote.get(lote_cod, 0.0)
+        kg_disp = max(0.0, kg_prod - kg_vend)
+        gram_lote = _to_float_safe(row.get("Gramaje_Por_Envase", 0.0))
+        gram_eff = gram_lote if gram_lote > 0 else (gramaje_receta if gramaje_receta > 0 else 100.0)
+        env_disp = int(((kg_disp * 1000.0) + 1e-6) / gram_eff) if (gram_eff > 0 and kg_disp > 0.0005) else 0
+
+        filas.append({
+            "Lote_Produccion": lote_cod,
+            "Id_Receta": rid_str,
+            "Producto": nombre_oficial,
+            "Producto_Raw": prod_raw,
+            "Fecha_Produccion": str(row.get("Fecha_Produccion", "")).strip(),
+            "Kilos_Producidos": kg_prod,
+            "KG_Vendidos": kg_vend,
+            "KG_Disponibles": kg_disp,
+            "Gramaje_Por_Envase": gram_eff,
+            "Envases_Disponibles": env_disp,
+            "Costo_Unitario_KG": _to_float_safe(row.get("Costo_Unitario_KG", 0.0)),
+            "Archivada": es_archivada,
+        })
+
+    return pd.DataFrame(filas)
+
+
+def descontar_ventas_fifo_lotes(
+    nombre_producto,
+    id_receta,
+    cantidad_envases,
+    df_lotes_disp,
+    df_r,
+    precio_unit_cliente,
+    cliente="Mostrador",
+    forma_pago="Efectivo",
+    vendedor="Rojo Malbec (Directo)",
+    remito_id="",
+    fecha_venta=None,
+    precio_base_rm_unit=None,
+    estado_comision=None,
+    allow_overdraw=True,
+    gramaje_fallback=100.0,
+):
+    """
+    Construye las filas de venta descontando en orden FIFO sobre `df_lotes_disp` (mutando KG_Disponibles
+    in-place para soportar múltiples ítems en el mismo batch sin doble descuento del mismo lote).
+    """
+    import uuid
+    from datetime import datetime
+
+    if fecha_venta is None:
+        fecha_venta = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if precio_base_rm_unit is None:
+        precio_base_rm_unit = float(precio_unit_cliente)
+    if estado_comision is None:
+        estado_comision = "Pagada" if vendedor == "Rojo Malbec (Directo)" else "Pendiente"
+
+    rid_str = str(int(_to_float_safe(id_receta, 0))) if _to_float_safe(id_receta, 0) > 0 else str(id_receta or "").strip()
+    nom_norm = normalizar_nombre_clave(nombre_producto)
+
+    # Resolver gramaje oficial desde receta si existe
+    gram_default = _to_float_safe(gramaje_fallback, 100.0)
+    if df_r is not None and not df_r.empty:
+        por_id, por_nom = construir_indice_recetas(df_r)
+        rec_row = por_id.get(rid_str)
+        if rec_row is None:
+            rec_row = por_nom.get(nom_norm)
+        if rec_row is not None:
+            g_rec = _to_float_safe(rec_row.get("Gramaje_Venta", 0.0))
+            if g_rec > 0:
+                gram_default = g_rec
+
+    lotes_match = pd.DataFrame()
+    if df_lotes_disp is not None and not df_lotes_disp.empty:
+        if rid_str:
+            lotes_match = df_lotes_disp[df_lotes_disp["Id_Receta"].astype(str) == rid_str]
+        if lotes_match.empty and nom_norm:
+            lotes_match = df_lotes_disp[df_lotes_disp["Producto"].apply(normalizar_nombre_clave) == nom_norm]
+
+    lotes_match = lotes_match.copy()
+    if not lotes_match.empty:
+        lotes_match["_f_dt"] = pd.to_datetime(lotes_match["Fecha_Produccion"], errors="coerce")
+        lotes_match = lotes_match.sort_values(["_f_dt", "Lote_Produccion"])
+
+    env_restantes = int(max(0, cantidad_envases))
+    nuevas_filas = []
+
+    if env_restantes <= 0:
+        return nuevas_filas
+
+    # 1) Consumir FIFO de lotes con saldo positivo
+    for idx_l, l_row in lotes_match.iterrows():
+        if env_restantes <= 0:
+            break
+        gram_l = _to_float_safe(l_row.get("Gramaje_Por_Envase", gram_default), gram_default)
+        if gram_l <= 0:
+            gram_l = gram_default
+        kg_disp = _to_float_safe(df_lotes_disp.at[idx_l, "KG_Disponibles"], 0.0)
+        env_disp = int(((kg_disp * 1000.0) + 1e-6) / gram_l) if (gram_l > 0 and kg_disp > 0.0005) else 0
+        if env_disp <= 0:
+            continue
+
+        tomar_env = min(env_restantes, env_disp)
+        kg_tomar = min(kg_disp, (tomar_env * gram_l) / 1000.0) if tomar_env == env_disp and (tomar_env * gram_l / 1000.0) > kg_disp else (tomar_env * gram_l) / 1000.0
+        df_lotes_disp.at[idx_l, "KG_Disponibles"] = max(0.0, kg_disp - kg_tomar)
+        df_lotes_disp.at[idx_l, "Envases_Disponibles"] = max(0, env_disp - tomar_env)
+        env_restantes -= tomar_env
+
+        sub_rm = float(precio_base_rm_unit) * tomar_env
+        fact_cli = float(precio_unit_cliente) * tomar_env
+        comision = max(0.0, fact_cli - sub_rm) if vendedor not in ("Rojo Malbec (Directo)", "Feria", "B2B POS", "Ajuste Stock (Regalo)", "Ajuste Stock (Descarte)") else 0.0
+        costo_kg = _to_float_safe(l_row.get("Costo_Unitario_KG", 0.0))
+        ganancia = sub_rm - (costo_kg * kg_tomar)
+        p_unit_kg = (sub_rm / kg_tomar) if kg_tomar > 0 else 0.0
+
+        nuevas_filas.append({
+            "UUID": str(uuid.uuid4()),
+            "Remito_ID": remito_id,
+            "Lote_Produccion": str(l_row["Lote_Produccion"]),
+            "Cliente": cliente,
+            "Forma_Pago": forma_pago,
+            "Cantidad_Vendida_KG": round(float(kg_tomar), 4),
+            "Precio_Venta_Unitario_KG": round(float(p_unit_kg), 4),
+            "Precio_Total": round(float(sub_rm), 2),
+            "Ganancia_Neta": round(float(ganancia), 2),
+            "Fecha_Venta": fecha_venta,
+            "Vendedor": vendedor,
+            "Precio_Facturado_Cliente": round(float(fact_cli), 2),
+            "Comision_Vendedor": round(float(comision), 2),
+            "Estado_Comision": estado_comision,
+        })
+
+    # 2) Remanente si la venta/ajuste superó el saldo en lotes
+    if env_restantes > 0 and allow_overdraw:
+        if not lotes_match.empty:
+            ult = lotes_match.iloc[-1]
+            lote_ref = str(ult["Lote_Produccion"])
+            gram_l = _to_float_safe(ult.get("Gramaje_Por_Envase", gram_default), gram_default)
+            costo_kg = _to_float_safe(ult.get("Costo_Unitario_KG", 0.0))
+        else:
+            lote_ref = f"SIN-LOTE: {nombre_producto}"
+            gram_l = gram_default
+            costo_kg = 0.0
+
+        kg_rem = (env_restantes * gram_l) / 1000.0
+        sub_rm = float(precio_base_rm_unit) * env_restantes
+        fact_cli = float(precio_unit_cliente) * env_restantes
+        comision = max(0.0, fact_cli - sub_rm) if vendedor not in ("Rojo Malbec (Directo)", "Feria", "B2B POS", "Ajuste Stock (Regalo)", "Ajuste Stock (Descarte)") else 0.0
+        ganancia = sub_rm - (costo_kg * kg_rem)
+        p_unit_kg = (sub_rm / kg_rem) if kg_rem > 0 else 0.0
+
+        nuevas_filas.append({
+            "UUID": str(uuid.uuid4()),
+            "Remito_ID": remito_id,
+            "Lote_Produccion": lote_ref,
+            "Cliente": cliente,
+            "Forma_Pago": forma_pago,
+            "Cantidad_Vendida_KG": round(float(kg_rem), 4),
+            "Precio_Venta_Unitario_KG": round(float(p_unit_kg), 4),
+            "Precio_Total": round(float(sub_rm), 2),
+            "Ganancia_Neta": round(float(ganancia), 2),
+            "Fecha_Venta": fecha_venta,
+            "Vendedor": vendedor,
+            "Precio_Facturado_Cliente": round(float(fact_cli), 2),
+            "Comision_Vendedor": round(float(comision), 2),
+            "Estado_Comision": estado_comision,
+        })
+
+    return nuevas_filas
 
 # --- LÓGICA DE NEGOCIO (Sin Cambios) ---
 

@@ -162,12 +162,6 @@ const catalogo_data = [
         "Precio_Venta": 14000
     },
     {
-        "Codigo": "L VPAR",
-        "Nombre": "Vital Parrillera",
-        "Precio_Mayorista": 6200,
-        "Precio_Venta": 14000
-    },
-    {
         "Codigo": "L PNEGA",
         "Nombre": "Pimienta Negra de Autor",
         "Precio_Mayorista": 12500,

@@ -471,7 +471,8 @@ def render_stock_tab():
                         "Fecha_Movimiento": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                         "Fecha_Vencimiento": last_exp_date # Mantener ultima fecha conocida
                     }
-                    df_sl = pd.concat([get_df("stock_log"), pd.DataFrame([log_entry])], ignore_index=True)
+                    df_sl_fresh = load_data("stock_log")
+                    df_sl = pd.concat([df_sl_fresh, pd.DataFrame([log_entry])], ignore_index=True)
                     save_data("stock_log", df_sl)
                     
                     st.success(f"Precio actualizado: ${new_price_input:,.2f}/{comm_unit_edit} ({new_prov_sel})")

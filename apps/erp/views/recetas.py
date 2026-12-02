@@ -44,14 +44,8 @@ MAP_CODIGOS_POS = {
     "españa profunda": "RM-BLE-ESP",
     "dry hot honey": "RM-BLE-DRY",
     "caldo de autor": "RM-BLE-CAL",
-    "vital caldo": "RM-VIT-CAL",
-    "vital italia": "RM-VIT-ITA",
-    "vital india": "RM-VIT-IND",
-    "vital parrilera": "RM-VIT-PAR",
-    "vital criollo": "RM-VIT-CRI",
-    "vital citrus": "RM-VIT-CIT",
-    "vital tipo queso": "RM-VIT-QUE",
-    "vital tipo queso · perfil parmesano reserva": "RM-VIT-QUE",
+    "sal marina poulet roti": "RM-SAL-PR",
+    "tomate y puerro": "RM-BLE-TPU",
     "pimienta negra": "RM-PIM-NEG",
     "pimienta negra de autor": "RM-PIM-NEG",
     "pimienta roja y larga": "RM-PIM-ROJ",
@@ -87,15 +81,13 @@ def auto_generar_codigo_pos(nombre):
         cat = "SAL"
     elif "pimienta" in n_norm:
         cat = "PIM"
-    elif "vital" in n_norm:
-        cat = "VIT"
     elif "te " in n_norm or n_norm.startswith("te ") or "rooibos" in n_norm or "cacao" in n_norm:
         cat = "TEA"
     else:
         cat = "BLE"
     import re
     palabras = re.findall(r'\w+', n_norm.upper())
-    ignore = ["DE", "DEL", "AL", "CON", "Y", "A", "LA", "LAS", "EL", "LOS", "TIPO", "SAL", "PIMIENTA", "VITAL", "TE"]
+    ignore = ["DE", "DEL", "AL", "CON", "Y", "A", "LA", "LAS", "EL", "LOS", "TIPO", "SAL", "PIMIENTA", "TE"]
     sig = [p for p in palabras if p not in ignore]
     if not sig:
         suf = palabras[0][:3] if palabras else "GEN"

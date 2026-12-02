@@ -166,86 +166,94 @@ footer {visibility: hidden !important; display: none !important;}
 
 # --- UTILIDADES PARA IMÁGENES ---
 def buscar_imagenes(nombre_producto):
+    import unicodedata
     img_dir = os.path.join(current_dir, "images")
     if not os.path.exists(img_dir):
         return None, None
-        
-    term = nombre_producto.lower()
-    
+
+    term_raw = unicodedata.normalize("NFKD", str(nombre_producto).lower())
+    term_raw = "".join(c for c in term_raw if not unicodedata.combining(c))
+    es_te_ahumado = ("te ahumado" in term_raw or "lapsang" in term_raw)
+
     # --- DICCIONARIO INTELIGENTE ---
-    if "sloopy joe" in term or "sloppy" in term: term = "sloppyjoe"
-    elif "te ahumado" in term or "té ahumado" in term or "lapsang" in term: term = "salmalbecteahumado"
-    elif "sal al malbec" in term: term = "salmarinaalmalbec"
-    elif "sal negra" in term or "hawaiana" in term: term = "hawaiana"
-    elif "ajo a las hierbas" in term: term = "ajohierbas"
-    elif "bbq" in term or "barbacoa" in term: term = "barbacoa"
-    elif "bosque y brasas" in term: term = "bosque"
-    elif "kebab" in term: term = "kebab"
-    elif "panko" in term or "sesamo y limon" in term: term = "sesamo"
-    elif "españa profunda" in term or "espana" in term: term = "espana"
-    elif "glühwein" in term or "gluhwein" in term: term = "gluhwein"
-    elif "mocktail" in term: term = "botanico"
-    elif "panch" in term: term = "panch"
-    elif "criolla deshidratada" in term: term = "criolla"
-    elif "rooibos" in term: term = "rooibos"
-    elif "mole" in term: term = "molemexicano"
-    elif "sal british" in term: term = "british"
-    elif "esvanetian" in term: term = "svanetian"
-    elif "rosas y romero" in term: term = "rosas"
-    elif "del desierto" in term: term = "desierto"
-    elif "vikinga" in term: term = "vikinga"
-    elif "limon y chile" in term: term = "limonchile"
-    elif "queso" in term: term = "queso"
-    elif "parrilera" in term: term = "parrilera"
-    elif "pimienta negra" in term: term = "pimientanegra"
-    elif "pimienta roja" in term: term = "pimientaroja"
-    elif "pimienta verde" in term: term = "pimientaverde"
-    elif "jerk" in term: term = "jerk"
-    elif "nanami" in term: term = "nanami"
-    elif "pesto" in term: term = "pesto"
-    elif "za'atar" in term or "zaatar" in term: term = "zaatar"
+    if "sloopy joe" in term_raw or "sloppy" in term_raw: term = "sloppyjoe"
+    elif es_te_ahumado: term = "salmalbecteahumado"
+    elif "sal al malbec" in term_raw: term = "salmarinaalmalbec"
+    elif "poulet" in term_raw: term = "pouletroti"
+    elif "caldo de autor" in term_raw: term = "caldodeautor"
+    elif "sal negra" in term_raw or "hawaiana" in term_raw: term = "hawaiana"
+    elif "ajo a las hierbas" in term_raw: term = "ajohierbas"
+    elif "bbq" in term_raw or "barbacoa" in term_raw: term = "barbacoa"
+    elif "bosque y brasas" in term_raw: term = "bosque"
+    elif "kebab" in term_raw: term = "kebab"
+    elif "panko" in term_raw or "sesamo y limon" in term_raw: term = "sesamo"
+    elif "espana profunda" in term_raw: term = "espana"
+    elif "gluhwein" in term_raw: term = "gluhwein"
+    elif "mocktail" in term_raw: term = "botanico"
+    elif "panch" in term_raw: term = "panch"
+    elif "criolla deshidratada" in term_raw: term = "criolla"
+    elif "rooibos" in term_raw: term = "rooibos"
+    elif "mole" in term_raw: term = "molemexicano"
+    elif "sal british" in term_raw: term = "british"
+    elif "esvanetian" in term_raw: term = "svanetian"
+    elif "rosas y romero" in term_raw: term = "rosas"
+    elif "del desierto" in term_raw: term = "desierto"
+    elif "vikinga" in term_raw: term = "vikinga"
+    elif "limon y chile" in term_raw: term = "limonchile"
+    elif "pimienta negra" in term_raw: term = "pimientanegra"
+    elif "pimienta roja" in term_raw: term = "pimientaroja"
+    elif "pimienta verde" in term_raw: term = "pimientaverde"
+    elif "pu erh" in term_raw or "puerh" in term_raw or "pu-erh" in term_raw: term = "tepuerh"
+    elif "burger" in term_raw: term = "burger"
+    elif "jerk" in term_raw: term = "jerk"
+    elif "nanami" in term_raw: term = "nanami"
+    elif "pesto" in term_raw: term = "pesto"
+    elif "za'atar" in term_raw or "zaatar" in term_raw: term = "zaatar"
     else:
-        term = term.replace(" ", "")
-        
-    term = term.replace("&", "").replace("(", "").replace(")", "").replace("ñ", "n").replace("ü", "u").replace("'", "").replace("ō", "o")
-    
+        term = term_raw.replace(" ", "")
+
+    term = term.replace("&", "").replace("(", "").replace(")", "").replace("'", "")
+
     archivos_validos = []
     for f in os.listdir(img_dir):
-        f_limpio = f.lower().replace("ñ", "n")
+        f_limpio = unicodedata.normalize("NFKD", f.lower())
+        f_limpio = "".join(c for c in f_limpio if not unicodedata.combining(c))
         if "trasera" in f_limpio or "back" in f_limpio:
+            continue
+        if "malbec" in term and not es_te_ahumado and "ahumado" in f_limpio:
             continue
         f_sin_espacios = f_limpio.replace("_", "").replace(" ", "")
         if term in f_sin_espacios or term in f_limpio.replace("_", " "):
             archivos_validos.append(f)
-            
+
     if not archivos_validos:
         return None, None
-        
+
     for f in archivos_validos:
         if "clean" in f.lower() or "frontal" in f.lower() or "color" in f.lower() or "premium" in f.lower():
             return os.path.join(img_dir, f), None
-            
+
     return os.path.join(img_dir, archivos_validos[0]), None
 
 MAP_CODIGOS_POS = {
     'sal al malbec': 'RM-SAL-MAL', 'sal british': 'RM-SAL-BRI', 'sal de limon y chile': 'RM-SAL-LCH',
     'sal de limon y chile (suave)': 'RM-SAL-LCH', 'sal de rosas y romero': 'RM-SAL-ROS', 'sal del desierto': 'RM-SAL-DES',
     'sal negra hawaiana': 'RM-SAL-HAW', 'sal negra tipo hawaiana': 'RM-SAL-HAW', 'sal esvanetian': 'RM-SAL-ESV',
-    'sal svanetian': 'RM-SAL-ESV', 'sal vikinga ahumada': 'RM-SAL-VIK', 'ajo a las hierbas': 'RM-BLE-AJO',
-    'ajo a las hierbas gourmet': 'RM-BLE-AJO', 'bbq': 'RM-BLE-BBQ', 'bbq rojo malbec': 'RM-BLE-BBQ',
+    'sal svanetian': 'RM-SAL-ESV', 'sal vikinga ahumada': 'RM-SAL-VIK', 'sal marina poulet roti': 'RM-SAL-PR',
+    'ajo a las hierbas': 'RM-BLE-AJO', 'ajo a las hierbas gourmet': 'RM-BLE-AJO',
+    'bbq': 'RM-BLE-BBQ', 'bbq rojo malbec': 'RM-BLE-BBQ', 'vadouvan': 'RM-BLE-VAD', 'quatre epice': 'RM-BLE-QEP',
     'curry colombo': 'RM-BLE-COL', 'nanami togarashi': 'RM-BLE-NAN', 'nanami tōgarashi': 'RM-BLE-NAN',
     "za'atar": 'RM-BLE-ZAA', 'zaatar': 'RM-BLE-ZAA', 'sloopy joe': 'RM-BLE-SLO', 'sloppy joe': 'RM-BLE-SLO',
     'gluhwein': 'RM-BLE-GLU', 'glühwein': 'RM-BLE-GLU', 'panch phoron': 'RM-BLE-PAN', 'pesto siciliano con pistacho': 'RM-BLE-PES',
     'mole mexicano': 'RM-BLE-MOL', 'mole mexicano de autor': 'RM-BLE-MME', 'espana profunda': 'RM-BLE-ESP',
-    'españa profunda': 'RM-BLE-ESP', 'dry hot honey': 'RM-BLE-DRY', 'caldo de autor': 'RM-BLE-CAL', 'vital caldo': 'RM-VIT-CAL',
-    'vital italia': 'RM-VIT-ITA', 'vital india': 'RM-VIT-IND', 'vital parrilera': 'RM-VIT-PAR',
-    'vital criollo': 'RM-VIT-CRI', 'vital citrus': 'RM-VIT-CIT', 'vital tipo queso': 'RM-VIT-QUE',
-    'vital tipo queso · perfil parmesano reserva': 'RM-VIT-QUE', 'pimienta negra': 'RM-PIM-NEG',
-    'pimienta negra de autor': 'RM-PIM-NEG', 'pimienta roja y larga': 'RM-PIM-ROJ', 'pimienta roja y pimienta larga': 'RM-PIM-ROJ',
-    'pimienta verde': 'RM-PIM-VER', 'pimienta verde de autor': 'RM-PIM-VER', 'te pu-erh': 'RM-TEA-PUE',
-    'te pu erh': 'RM-TEA-PUE', 'te pu-erh rojo malbec': 'RM-TEA-PUE', 'rooibos ambar': 'RM-TEA-ROO',
-    'rooibos : ambar africano': 'RM-TEA-ROO', 'te verde del zoco': 'RM-TEA-ZOC', 'te karak': 'RM-TEA-KAR',
-    'cacao y zest': 'RM-TEA-CAC',
+    'españa profunda': 'RM-BLE-ESP', 'dry hot honey': 'RM-BLE-DRY', 'caldo de autor': 'RM-BLE-CAL',
+    'tomate & puerro': 'RM-BLE-TPU', 'tomate y puerro': 'RM-BLE-TPU',
+    'pimienta negra': 'RM-PIM-NEG', 'pimienta negra de autor': 'RM-PIM-NEG',
+    'pimienta roja y larga': 'RM-PIM-ROJ', 'pimienta roja y pimienta larga': 'RM-PIM-ROJ',
+    'pimienta verde': 'RM-PIM-VER', 'pimienta verde de autor': 'RM-PIM-VER',
+    'te pu-erh': 'RM-TEA-PUE', 'te pu erh': 'RM-TEA-PUE', 'te pu-erh rojo malbec': 'RM-TEA-PUE',
+    'rooibos ambar': 'RM-TEA-ROO', 'rooibos : ambar africano': 'RM-TEA-ROO',
+    'te verde del zoco': 'RM-TEA-ZOC', 'te karak': 'RM-TEA-KAR', 'cacao y zest': 'RM-TEA-CAC',
     'sal al malbec & te ahumado': 'RM-SAL-MTA', 'sal al malbec & té ahumado': 'RM-SAL-MTA',
     'sal al malbec y te ahumado': 'RM-SAL-MTA', 'sal al malbec y té ahumado': 'RM-SAL-MTA'
 }
@@ -276,14 +284,12 @@ def obtener_codigo_vendedor(codigo_actual, nombre_producto):
     return auto_generar_codigo(nombre_producto)
 
 def detectar_categoria(nombre):
-    n = nombre.lower()
-    if "sal" in n or "sales" in n: return "🧂 Sales"
-    if "blend" in n: return "🌿 Blends"
-    if "vital" in n: return "💚 Vital"
-    if "te " in n or "té " in n or n.startswith("te ") or n.startswith("té "): return "🍵 Tés"
-    if "mocktail" in n: return "🍹 Mocktails"
+    n = normalizar_nombre_prod(nombre)
+    if n.startswith("sal ") or " sal " in f" {n} ": return "🧂 Sales"
     if "pimienta" in n: return "🌶️ Pimientas"
-    return "🏠 Otros"
+    if n.startswith("te ") or " te " in f" {n} " or "rooibos" in n or "karak" in n or "cacao" in n: return "🍵 Tés"
+    if "mocktail" in n: return "🍹 Mocktails"
+    return "🌿 Blends"
 
 # --- ESTADO INICIAL ---
 if 'carrito' not in st.session_state:
@@ -457,14 +463,12 @@ if total_items > 0:
                         cat = "🧂 Sales"
                     elif "BLE-" in cod_pos:
                         cat = "🌿 Blends"
-                    elif "VIT-" in cod_pos:
-                        cat = "💚 Vital"
                     elif "TEA-" in cod_pos:
                         cat = "🍵 Tés"
                     elif "PIM-" in cod_pos:
                         cat = "🌶️ Pimientas"
                     else:
-                        cat = "🏠 Otros"
+                        cat = detectar_categoria(item['nombre'])
                         
                     costo_mayorista = float(row.get("Precio_Mayorista", 0))
                     pvp_guardado = float(row.get("PVP_Sugerido", 0))
@@ -595,10 +599,9 @@ def get_real_category(nombre, cod_lote):
     cod_pos = obtener_codigo_vendedor(cod_lote, nombre)
     if "SAL-" in cod_pos: return "🧂 Sales"
     if "BLE-" in cod_pos: return "🌿 Blends"
-    if "VIT-" in cod_pos: return "💚 Vital"
     if "TEA-" in cod_pos: return "🍵 Tés"
     if "PIM-" in cod_pos: return "🌶️ Pimientas"
-    return "🏠 Otros"
+    return detectar_categoria(nombre)
 
 for idx, row in df_catalogo.iterrows():
     cod = str(row.get('Codigo', f"L {row['Nombre'][:4].upper()}"))
@@ -700,9 +703,5 @@ for cat in categorias_list:
             badge = f"🟢 [{qty_actual}] " if qty_actual > 0 else "🛒 "
             
             if st.button(f"{badge} {nombre}", key=f"btn_{cat}_{idx}", use_container_width=True):
-                soplon = ""
-                if not modo_vidriera:
-                    soplon = "<div style='background-color:#d4af371a; padding:10px; border-radius:8px; border:1px solid #d4af37; margin-bottom:15px; font-size:0.9rem;'>🔥 <b>Sugerencia IA:</b> Quien lleva este producto suele pedir también <b>Pimienta Roja Larga</b>. ¡Ofrecela por $ 0 extra!</div>"
-                
-                desc_html = soplon + (f"<div class='desc-text'><b>Info:</b> {descripcion}</div>" if descripcion else "")
+                desc_html = f"<div class='desc-text'><b>Info:</b> {descripcion}</div>" if descripcion else ""
                 modal_venta(nombre, img_front, desc_html, pvp_redondeado, costo_redondeado, modo_vidriera)

@@ -4,6 +4,12 @@ import os
 def redondear_precio(precio):
     return round(precio)
 
+def _sin_acentos(texto):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(texto).lower())
+    return "".join(c for c in s if not unicodedata.combining(c))
+
+
 def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
     if not os.path.exists(filepath):
         return "Descripción no disponible."
@@ -12,7 +18,7 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         with open(filepath, 'r', encoding='utf-8') as f:
             contenido = f.read()
             
-        nombre_buscar = nombre_blend.lower().replace("blend ", "").replace("vital ", "").replace("-", " ").strip()
+        nombre_buscar = _sin_acentos(nombre_blend).replace("blend ", "").replace("-", " ").strip()
         
         if "mole" in nombre_buscar: nombre_buscar = "mole"
         elif "quatre" in nombre_buscar or "epices" in nombre_buscar or "especies" in nombre_buscar: nombre_buscar = "quatre"
@@ -20,16 +26,23 @@ def extraer_descripcion(nombre_blend, filepath="Descripciones_RojoMalbec.md"):
         elif "pu erh" in nombre_buscar: nombre_buscar = "pu erh"
         elif "zoco" in nombre_buscar: nombre_buscar = "zoco"
         elif "rooibos" in nombre_buscar: nombre_buscar = "rooibos"
-        elif "limon" in nombre_buscar and "chile" in nombre_buscar: nombre_buscar = "lim"
-        elif "espa" in nombre_buscar and "profunda" in nombre_buscar: nombre_buscar = "profunda"
+        elif "limon" in nombre_buscar and "chile" in nombre_buscar: nombre_buscar = "limon y chile"
+        elif "espana" in nombre_buscar and "profunda" in nombre_buscar: nombre_buscar = "espana profunda"
         elif "ahumado" in nombre_buscar or "lapsang" in nombre_buscar: nombre_buscar = "sal al malbec & te ahumado"
+        elif "malbec" in nombre_buscar: nombre_buscar = "sal al malbec"
+        elif "poulet" in nombre_buscar: nombre_buscar = "poulet roti"
+        elif "vadouvan" in nombre_buscar: nombre_buscar = "vadouvan"
+        elif "caldo" in nombre_buscar: nombre_buscar = "caldo de autor"
+        elif "pesto" in nombre_buscar: nombre_buscar = "pesto siciliano"
+        elif "gluhwein" in nombre_buscar: nombre_buscar = "gluhwein"
+        elif "honey" in nombre_buscar: nombre_buscar = "dry hot honey"
         
         bloques = contenido.split("## ")
         for bloque in bloques:
             if not bloque.strip(): continue
             lineas = bloque.split("\n")
-            header = lineas[0].lower().replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u').replace('ñ','n')
-            nombre_buscar = nombre_buscar.replace('á','a').replace('é','e').replace('í','i').replace('ó','o').replace('ú','u').replace('ñ','n')
+            header = _sin_acentos(lineas[0])
+            nombre_buscar = _sin_acentos(nombre_buscar)
             
             if nombre_buscar in header:
                 descripcion_sucia = "\n".join(lineas[1:]).strip()
