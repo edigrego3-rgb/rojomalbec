@@ -130,6 +130,8 @@ CATALOGO_DESCRIPCIONES = {
     "blend kebab y dip": "Marinado mediterraneo con menta y sumac. Para brochetas o salsas de yogurt frescas.",
     "jerk jamaica": "Ritmo del Caribe. Rub intenso para carbon; ideal para pollo, cerdo y pescados al grill.",
     "caldo de autor": "Fondo Umami de Huerta & Bosque (0% Sal Agregada). Shiitake, Hongo de Pino y Hierbas para sopas, arroces y guisos.",
+    "gluhwein": "Blend corte tisana con canela, citricos, manzana, anis e hibiscus. Para vino caliente (15 g/botella), sidra y peras al vino.",
+    "glühwein": "Blend corte tisana con canela, citricos, manzana, anis e hibiscus. Para vino caliente (15 g/botella), sidra y peras al vino.",
     
     # === PIMIENTAS DE AUTOR ===
     "pimienta negra de autor": "Tierra, sal y humo. Blend de Pimienta Larga con cardamomo negro para carnes intensas.",

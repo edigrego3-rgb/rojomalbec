@@ -603,15 +603,15 @@ El blend seco que se comporta como el tradicional húmedo. Sin pimentón, gana e
 
 🍷 GLÜHWEIN — Blend para Vino Caliente Especiado · Edición Blends de Autor · Rojo Malbec
 
-El espíritu de los mercados de invierno europeos en una taza. Un blend reconfortante y festivo que combina la calidez rústica de la canela y el clavo de olor, la elegancia del anís estrellado, toques de cardamomo y la frescura dulce de cáscaras de cítricos deshidratadas.
+El espíritu de los mercados de invierno europeos en corte tisana limpio (sin polvos ni miel deshidratada). Combina canela quebrada, naranja y limón deshidratados, manzana en cubos, anís estrellado, jengibre raíz, cardamomo y pimienta de Jamaica, con el toque innovador de Flor de Hibiscus y un clavo calibrado al 1% para realzar sin tapar la fruta.
 
-El resultado: un perfil profundamente aromático, dulce y especiado. Llena el ambiente con un perfume mágico y envuelve el paladar con un calor reconfortante.
+El resultado: al infusionar en caliente libera un aroma profundo y, gracias al hibiscus, aporta un color rubí vibrante y frescura frutal ideal tanto para vino caliente como para unas peras al vino inolvidables.
 
-Sugerencias: Ideal para preparar el tradicional vino caliente (¡un buen Malbec joven es perfecto!). También es excelente para tus peras al vino , infusionar sidra caliente, jugo de manzana especiado, o para darle un toque invernal a mermeladas y almíbares.
+Sugerencias: Ideal para preparar vino tinto caliente (¡un buen Malbec joven es perfecto!), peras al vino tinto, sidra caliente o jugo de manzana especiado.
 
-Tip del blender: Calentar el vino con el blend a fuego muy lento (idealmente a 70°C) y apagar antes de que rompa el hervor. Dejar reposar 15 minutos. Si hierve, el alcohol se evapora y las especias pueden amargar la bebida. Paras tus Peras al Vino agrega azucar al vinoa tu gusto.
+Modo de uso: Agregar 15 g (1 cucharada sopera bien colmada; rinde ~3 botellas por envase) a 1 botella de vino tinto (750 ml) con 40–60 g de azúcar o miel a gusto. Calentar suave a 65–72 °C SIN HERVIR durante 12–15 minutos, apagar, colar y servir. En peras al vino, cocinar suave junto al azúcar del almíbar.
 
-**🌿 Ingredientes:** Canela Quebrada, Manzana Deshidrata en Cubos, Cascara de Naranja Deshidratada, Anis Estrellado Partido, Pimienta de Jamaica, Jengibre Raiz, Cardamomo, Clavo de olor, Miel en Polvo, Cascara de Limon Deshidratada
+**🌿 Ingredientes:** Canela Quebrada, Cáscara de Naranja Deshidratada, Manzana Deshidratada en Cubos, Anís Estrellado Partido, Jengibre Raíz Deshidratado, Cardamomo, Cáscara de Limón Deshidratada, Flor de Hibiscus, Pimienta de Jamaica, Clavo de Olor, Pimienta Negra en Grano
 
 📦 Envase 50g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 
