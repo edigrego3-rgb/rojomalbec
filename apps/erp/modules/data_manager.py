@@ -751,7 +751,9 @@ def auto_generar_codigo(nombre):
         
     import re
     # Limpiar y separar palabras
-    nombre = str(nombre).strip().upper()
+    nombre = " ".join(str(nombre).strip().upper().split())
+    if "TOMATE" in nombre and "PUERRO" in nombre:
+        return "L TOMP"
     palabras = re.findall(r'\w+', nombre)
     
     if not palabras:
