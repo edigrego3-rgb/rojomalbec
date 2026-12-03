@@ -119,7 +119,7 @@ CATALOGO_DESCRIPCIONES = {
     "muddica atturrata": "Queso de los pobres. Terminacion siciliana crocante para pastas y ensaladas.",
     "nanami togarashi": "Sabores de Japon. Toque citrico y picante para ramens y platos asiaticos.",
     "panch phoron": "Cinco semillas de Bengala. Templar en ghee para aromatizar dals, Pescados o Legumbres.",
-    "pesto siciliano con pistacho": "Oro verde con pistacho. Mezclar con aceite de oliva para pastas o crostini instantaneos.",
+    "pesto siciliano con pistacho": "Pistacho de estilo Bronte (36,5%) y tomate alla Trapanese (100% vegetal). Hidratar 1 cda en agua tibia y emulsionar con oliva.",
     "blend pescados y mariscos": "Brisa del Mediterraneo con eneldo y estragon. Para marinadas o terminacion de ceviches.",
     "tandoori masala": "Fuego de la India. Mezclar con yogurt para marinar aves y carnes blancas.",
     "zaatar": "Perfume de Oriente Medio. Untar en pan pita con oliva o espolvorear en hummus y huevos.",

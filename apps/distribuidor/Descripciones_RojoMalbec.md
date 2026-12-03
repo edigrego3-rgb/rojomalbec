@@ -763,10 +763,11 @@ El carácter de la tierra con el brillo del sol. Un té de guarda con alma de vi
 
 
 ## Pesto Siciliano con Pistacho 🌿
-**El oro verde del Etna hecho pesto.**  
-Una variante aristocrática, fresca y crocante del pesto genovés tradicional. En lugar de piñones, utilizamos puro pistacho partido (inspirado en los famosos pistachos de Bronte cultivados sobre las cenizas del volcán Etna), lo que le otorga una textura rústica inigualable. La dulzura del tomate deshidratado y el carácter de las semillas de hinojo se entrelazan con la albahaca para lograr una salsa profunda, umami y vibrante.
+**Del Etna a Trapani: pistacho tostado, tomate dulce y albahaca.**  
+Una versión seca y auténtica del clásico *pesto alla Trapanese* siciliano, elevada con puro pistacho partido como protagonista (`36,5%`) inspirado en el "oro verde" de las laderas del Etna. Combinamos la untuosidad crocante del pistacho con tomate deshidratado (`32%`), albahaca aromática, perejil y semillas y hojas de hinojo, logrando una salsa rojo-terracota con destellos verdes: **100% vegetal (sin lácteos ni levadura)** gracias al umami silencioso del hongo shiitake y la suavidad natural de la zanahoria deshidratada.
 * **Ingredientes:** Pistacho partido, tomate deshidratado, albahaca, sal marina, ajo granulado, perejil, zanahoria deshidratada, hongo shiitake, pimienta blanca, semillas de hinojo, hojas de hinojo, cayena amarilla y cáscara de limón. Antioxidante: vitamina E (tocoferol). **Contiene pistacho (fruto seco).**
-* **Ideal para:** Rehidratar con un hilo de buen aceite de oliva virgen extra y un cucharón del agua de cocción de la pasta. Increíble sobre burratas frescas, bruschettas de masa madre, pescados blancos al horno o para elevar una simple ensalada de tomates reliquia.
+* **Modo de uso (2 pasos):** Hidratar **1 cda colmada (`15 g`)** con **1 cda (`15 ml`) de agua tibia durante 1–2 minutos** y luego emulsionar con **2–3 cdas (`30–45 ml`) de aceite de oliva virgen extra**.
+* **Ideal para:** Pastas (sumando un chorrito del agua de cocción), bruschettas de masa madre, burratas frescas, pescados blancos al horno o vegetales asados.
 
 ## Mole Mexicano 🌶️
 **Profundo, terroso y con alma de cacao amargo.**  
