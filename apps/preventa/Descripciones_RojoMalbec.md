@@ -79,13 +79,13 @@ Tip del Chef (Manteca Ahumada): Mezclá una cucharada de esta sal con 100g de ma
 
 🍺 Sal Marina Tipo British | La Experiencia del Pub en tu Casa
 
-Si alguna vez probaste esas papas fritas adictivas con el toque justo de vinagre y sal, sabés de qué hablamos. Pero esta no es una sal común: es una versión de autor que captura la esencia de la malta y el lúpulo.
+Si alguna vez probaste esas papas fritas adictivas con el toque justo de vinagre de malta y sal, sabés de qué hablamos. Esta versión depurada captura la esencia auténtica del clásico *Salt & Vinegar* británico.
 
 🇬🇧 El Secreto del Sabor
 
-Olvidate de los saborizantes artificiales. Nuestra Sal British pasa por un complejo proceso artesanal de doble impregnación donde los cristales de sal marina absorben notas profundas de cerveza negra, la acidez justa del vinagre y un blend secreto de hierbas y especias.
+Olvidate de los saborizantes artificiales. Nuestra Sal British V2.0 pasa por un proceso artesanal de triple impregnación con **vinagre de malta artesanal de cebada**, integrando cebolla en escama y ajo granulado en la tercera pasada con sellado de maltodextrina, más el filo justo de ácido málico, ácido cítrico y pimienta blanca quebrada en frío.
 
-El resultado es un cristal de color ámbar, crujiente y con un perfil de sabor que no vas a encontrar en ningún otro lado.
+El resultado es un cristal ámbar crujiente, seco y con acidez nítida de pub inglés.
 
 🍟 ¿En qué usarla? (Va con todo)
 
@@ -99,9 +99,9 @@ Frituras de Mar: Rabas, cornalitos o el clásico Fish & Chips. La acidez corta l
 
 🍻 El Maridaje Ideal
 
-Está diseñada para acompañar tu cerveza favorita. Una pinta fría, una buena picada y el toque mágico de Rojo Malbec.
+Está diseñada para acompañar tu cerveza favorita. Una pinta fría, una buena picada y el toque mágico de Rojo Malbec. Contiene derivado de cebada (vinagre de malta).
 
-**🌿 Ingredientes:** Sal Marina, Vinagre de Alcohol, Cerveza Negra Porter, Romero, Tomillo, Albahaca, Cebolla en Escama, Ajo Granulado, Pimienta Negra en Grano
+**🌿 Ingredientes:** Sal Marina Entrefina, Vinagre de Malta Artesanal (cebada), Cebolla en Escama, Ajo Granulado, Maltodextrina, Ácido Málico, Ácido Cítrico Anhidro, Pimienta Blanca en Grano
 
 📦 Envase 100g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---

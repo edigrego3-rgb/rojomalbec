@@ -96,7 +96,7 @@ CATALOGO_DESCRIPCIONES = {
     "sal al malbec": "Cristales de sal marina en reduccion de Malbec. Final elegante para carnes rojas y quesos anejos.",
     "sal al malbec y te ahumado": "Cristales marinos en reduccion de Malbec con te Lapsang Souchong ahumado en lena de pino, hongos del bosque, puerro y pimienta larga. Sal de coccion para carnes a las brasas y ollas.",
     "sal al malbec & te ahumado": "Cristales marinos en reduccion de Malbec con te Lapsang Souchong ahumado en lena de pino, hongos del bosque, puerro y pimienta larga. Sal de coccion para carnes a las brasas y ollas.",
-    "sal british": "Sal marina infusionada en vinagre. El toque clasico para pescados, patatas fritas y vegetales.",
+    "sal british": "Triple impregnacion de vinagre de malta artesanal de cebada, cebolla, ajo y pimienta blanca. Ideal papas fritas y Fish & Chips.",
     "sal de hierbas ahumadas": "Aroma de fogones del sur. Ideal para carnes , legumbres y sopas rusticas.",
     "sal de limon y chile": "Limon sin albedo, acido citrico, achiote y toque suave de Chaotian. Ideal pescados, paltas y copas.",
     "sal de limon y chile (suave)": "Limon sin albedo, acido citrico, achiote y toque suave de Chaotian. Ideal pescados, paltas y copas.",
