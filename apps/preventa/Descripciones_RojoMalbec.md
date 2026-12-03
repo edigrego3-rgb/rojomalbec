@@ -360,7 +360,7 @@ Vegetales: Probá espolvorear unas batatas o choclos antes de asarlos.
 
 ¡Ensuciarse las manos! Este producto se llama "Rub" (frotar) por algo. Secá bien la carne, cubrila generosamente con el polvo y masajeá para que se adhiera bien. Dejalo reposar 20 minutos antes de cocinar. Eso crea la magia.
 
-**🌿 Ingredientes:** Tomate Deshidratado, Pimenton Español (Ahumado), Ajo Granulado, Cebolla en Escama, Azucar Mascabo, Hongo Shitake, Sal Marina, Levadura Nutricional, Cafe Tostado, Canela Quebrada, Pimienta Blanca en Grano, Cascarilla de Cafe, Cayena Roja, Merken Chileno, Jengibre en Polvo, Enebro, Coriandro, Semillas de Apio, Laurel, Mejorana
+**🌿 Ingredientes:** Tomate Deshidratado, Pimenton Español (Ahumado), Ajo Granulado, Cebolla en Escama, Azucar de Coco, Hongo Shitake, Sal Marina, Levadura Nutricional, Cafe Tostado, Pimienta Blanca en Grano, Cascarilla de Cafe, Canela Quebrada, Fosfato Tricalcico, Cayena Amarilla, Merken Chileno, Jengibre Raiz, Enebro, Coriandro, Semillas de Apio, Laurel, Mejorana. **⚠️ CONTIENE APIO.**
 
 📦 Envase 50g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
@@ -452,7 +452,7 @@ Snacks: ¡Dale un giro único a tus pochoclos, frutos secos o chips!
 
 👇 ¡Sumalo a tu pedido y descubrí el verdadero sabor de Japón!
 
-**🌿 Ingredientes:** Pimiento Gochigaru, Cayena Roja, Semillas de Sesamo Blanco, Semillas de Sesamo Negro, Cascara de Mandarina Deshidratada, Jengibre Raiz, Semillas de Amapola, Pimienta de Sichuan, Alga Kombu
+**🌿 Ingredientes:** Pimiento Gochigaru, Cayena Roja, Semillas de Sésamo Blanco, Semillas de Sésamo Negro, Cáscara de Mandarina Deshidratada, Jengibre Raíz, Semillas de Amapola, Pimienta de Sichuan, Alga Kombu. Antioxidante: Vitamina E (Tocoferol). **⚠️ CONTIENE SÉSAMO.**
 
 📦 Envase 50g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
