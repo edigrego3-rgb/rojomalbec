@@ -783,8 +783,8 @@ Un blend histórico originario del siglo XVII calibrado al estándar clásico: e
 
 ## Té Karak (Golfo Pérsico) ☕
 **La joya aromática de Medio Oriente.**  
-Un viaje directo al Golfo Pérsico. 'Karak' significa fuerte, y este blend negro de autor le hace honor a su nombre con una intensidad especiada y elegante. A diferencia del chai hindú, nuestro Karak prescinde del jengibre para dejar brillar a sus verdaderos protagonistas: el cardamomo dulce y las hebras de azafrán puro que le otorgan ese inconfundible color dorado premium.
-* **Ingredientes:** Té negro nacional premium, cardamomo (dosis alta 10%), canela quebrada, clavo de olor y azafrán en hebras.
+Un viaje directo al Golfo Pérsico. 'Karak' significa fuerte, y este blend negro de autor le hace honor a su nombre con una intensidad especiada y elegante. A diferencia del chai hindú, nuestro Karak prescinde del jengibre para dejar brillar a sus verdaderos protagonistas: cardamomo dulce al 10%, canela quebrada, clavo entero y nuestro **té negro nacional premium infusionado con azafrán en polvo puro** para lograr un licor dorado, parejo y perfumado en cada taza.
+* **Ingredientes:** Té negro nacional premium infusionado con azafrán puro en polvo, cardamomo verde (10%), canela quebrada y clavo de olor.
 * **Ideal para:** Prepararlo de forma tradicional, hirviéndolo con agua y leche (o bebida vegetal) a fuego lento hasta que espume y tome un color caramelo, endulzado a gusto. Reconfortante, digestivo y exótico.
 
 ## Té Pu Erh ☕
