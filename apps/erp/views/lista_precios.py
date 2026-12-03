@@ -133,6 +133,8 @@ CATALOGO_DESCRIPCIONES = {
     "caldo de autor": "Fondo Umami de Huerta & Bosque (0% Sal Agregada). Shiitake, Hongo de Pino y Hierbas para sopas, arroces y guisos.",
     "gluhwein": "Blend corte tisana con canela, citricos, manzana, anis e hibiscus. Para vino caliente (15 g/botella), sidra y peras al vino.",
     "glühwein": "Blend corte tisana con canela, citricos, manzana, anis e hibiscus. Para vino caliente (15 g/botella), sidra y peras al vino.",
+    "quatre epice": "Clasico frances 0% sal: pimienta negra, nuez moscada, jengibre, clavo y pimienta larga. Guisos, carnes y budines.",
+    "quatre epices": "Clasico frances 0% sal: pimienta negra, nuez moscada, jengibre, clavo y pimienta larga. Guisos, carnes y budines.",
     
     # === PIMIENTAS DE AUTOR ===
     "pimienta negra de autor": "Tierra, sal y humo. Blend de Pimienta Larga con cardamomo negro para carnes intensas.",

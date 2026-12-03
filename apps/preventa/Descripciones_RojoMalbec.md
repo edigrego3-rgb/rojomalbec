@@ -775,10 +775,10 @@ Una obra maestra de paciencia y equilibrio inspirada en las cocinas de Oaxaca. E
 * **Ideal para:** Rehidratar con caldo caliente de pollo o vegetales hasta lograr una salsa espesa y brillante. Clásico para napar pollo desmechado, enchiladas, tacos de cerdo o vegetales asados (coliflor, calabaza). Un manjar ancestral directo a tu mesa.
 
 ## Quatre Épices Ancestral 🇫🇷
-**El secreto mejor guardado de la gastronomía francesa clásica.**  
-Un blend histórico originario del siglo XVII que combina el calor estructurado de la pimienta negra y el toque dulce de la pimienta larga, entrelazado con la profundidad terrosa de la nuez moscada recién molida, la frescura picante del jengibre y el inconfundible misterio del clavo de olor. Una obra maestra del equilibrio aromático que te transporta a la campiña francesa.
-* **Ingredientes:** Pimienta negra, nuez moscada entera, jengibre seco, clavo de olor y pimienta larga.
-* **Ideal para:** Es la base definitiva para charcutería fina (patés, terrinas y confit de pato). Fundamental para darle calor y sofisticación a guisos de invierno, ragús de cocción lenta, carnes de cerdo o incluso para darle un giro de autor a galletas y panes especiados.
+**El secreto mejor guardado de la gastronomía francesa clásica (0% Sal Agregada).**  
+Un blend histórico originario del siglo XVII calibrado al estándar clásico: estructura franca de pimienta negra en grano molida fresca, calidez de nuez moscada y jengibre raíz deshidratado, toque justo de clavo de olor y la firma de Rojo Malbec con pimienta larga (*Piper longum*).
+* **Ingredientes:** Pimienta negra en grano molida fresca, nuez moscada molida, jengibre raíz deshidratado molido, clavo de olor y pimienta larga.
+* **Ideal para:** Guisos de invierno, carnes al disco, hamburguesas, charcutería fina (patés, terrinas, confit de pato), budines especiados, pain d'épices y café. (3 a 5 g por kg de carne o ½ cucharadita por porción).
 
 ## Té Karak (Golfo Pérsico) ☕
 **La joya aromática de Medio Oriente.**  
