@@ -500,13 +500,13 @@ El fuego de los hornos de barro de Delhi y Punjab. Una mezcla diseñada para pen
 
 ¿A qué sabe un atardecer en el Mediterráneo? Este no es un condimento más. Es el alma de Medio Oriente, un blend tradicional y equilibrado donde la acidez cítrica profunda se encuentra con el tostado cálido y la frescura de las hierbas salvajes.
 
-✨ El Secreto del Blend: Combinamos la textura de la sal marina con una selección meticulosa de botánicos para lograr un perfil vibrante y aromático:
+✨ El Secreto del Blend: Calibramos una selección meticulosa de especias ácidas, sésamo tostado y hierbas mediterráneas para lograr un perfil equilibrado, fresco y vibrante:
 
-🔴 Sumac (Zumaque): El corazón absoluto del blend. Aporta una acidez frutal intensa, terrosa y un color rojizo inconfundible.
+🔴 Sumac (Zumaque): El corazón ácido del blend. Aporta una acidez frutal intensa, terrosa y un color borgoña inconfundible.
 
 🌾 Sésamo Blanco Tostado: Brinda un perfil almendrado, cálido y el "crunch" esencial en cada bocado.
 
-🌿 Trilogía de Hierbas (Tomillo, Mejorana y Orégano): Notas terrosas, mentoladas y frescas que abren el paladar y aportan el carácter verde del levante.
+🌿 Trilogía de Hierbas (Tomillo, Mejorana y Orégano): Protagonismo verde equilibrado con notas terrosas, florales y mentoladas que aportan el carácter fresco del Levante.
 
 🌱 Un toque de Ajwain: El secreto de autor. Una nota herbácea con un carácter ligeramente picante que eleva la complejidad del tomillo.
 
@@ -520,7 +520,7 @@ Toque Fresco: Espolvorealo sobre tomates reliquia con oliva, ensaladas de pepino
 
 👨🍳 Tip de Chef: Si lo vas a usar como "dip" para el pan pita, hidratá el Za'atar con abundante aceite de oliva de buena calidad y dejalo reposar unos 10 a 15 minutos. Esto permite que el zumaque y las hierbas liberen todos sus aceites esenciales en el medio graso, logrando una pasta oscura, untuosa y llena de sabor.
 
-**🌿 Ingredientes:** Sumac, Semillas de Sesamo Blanco, Tomillo, Oregano, Mejorana, Sal Marina, Ajwain
+**🌿 Ingredientes:** Sumac, Semillas de Sésamo Blanco Tostado, Tomillo, Mejorana, Orégano, Sal Marina, Ajwain. Antioxidante: Vitamina E (Tocoferol). Contiene sésamo.
 
 📦 Envase 50g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
