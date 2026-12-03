@@ -590,11 +590,11 @@ Formulado para actuar como condimento de marinado o como base instantánea para 
 
 ## Jerk Jamaica 🇯🇲
 
-El blend seco que se comporta como el tradicional húmedo. Sin pimentón, gana en autenticidad. El aroma predominante es Allspice y Lima, el ácido cítrico reemplaza el marinado húmedo.
+El rub seco caribeño auténtico que se comporta como el tradicional húmedo. Con Pimienta de Jamaica (Allspice) como protagonista, tomillo, cebolla de verdeo, mascabo, especias enteras recién molidas y acidez cítrica de limón que equilibra la brasa sin necesidad de pimentón.
 
-**Ingredientes:** Sal marina, ajo, cebolla, azúcar mascabo, tomillo, cayena, pimienta negra, jengibre, cáscara de limón, canela, nuez moscada, ácido cítrico, comino, clavo de olor, pimienta de Jamaica
+**Ingredientes:** Pimienta de Jamaica, sal marina, tomillo, ajo granulado, azúcar mascabo, cebolla, pimienta negra, jengibre raíz, cayena roja, cebolla de verdeo, cáscara de limón, arroz molido, canela, nuez moscada, ácido cítrico anhidro, comino en grano, clavo de olor. Antioxidante: vitamina E (tocoferol).
 
-**Uso:** Frotar vigorosamente sobre pollo o cerdo. Reposo mínimo 4h. Azúcar y ácido ablandan las fibras.
+**Uso:** Frotar 25–30 g/kg sobre cerdo o pollo con 2 cdas de aceite y reposar 30 min a 4 h antes de asar a fuego indirecto. Azúcar y ácido cítrico tiernizan las fibras.
 
 
 ---
