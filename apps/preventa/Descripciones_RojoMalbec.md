@@ -248,7 +248,7 @@ Masas: Integrala en la masa de un pan de campo o una focaccia para un sabor rús
 
 Trátala como un ingrediente más, no solo como sal. Si vas a hacer un pollo al horno, mézclala con un poco de aceite y pinta la pieza antes de cocinar. El resultado es una piel dorada y llena de sabor.
 
-**🌿 Ingredientes:** Sal Marina, Ajo Granulado, Cebolla en Escama, Coriandro, Pimienta Negra en Grano, Aji Molido, Curcuma en Raiz, Semillas de Hinojo, Semillas de Apio, Azafran en Polvo
+**🌿 Ingredientes:** Sal Marina Entrefina, Ajo Fresco, Perejil Fresco, Cáscara de Limón Fresco, Coriandro, Fenogreco, Cilantro Fresco, Flor de Caléndula, Ají Molido, Pimienta Negra en Grano, Kümmel (Alcaravea), Semillas de Eneldo, Azafrán en Polvo
 
 📦 Envase 100g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
