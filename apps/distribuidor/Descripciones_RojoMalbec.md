@@ -190,7 +190,7 @@ Toque Gourmet: Espolvorealo sobre Hummus, Babaganoush o incluso en el borde de u
 
 👨🍳 Tip de Chef: Usala al final de la cocción, justo antes de servir. La acidez del Sumac corta la grasa y limpia el paladar, mientras que el Cardamomo Negro deja un retrogusto ahumado inolvidable.
 
-**🌿 Ingredientes:** Sal Marina, Sumac, Cardamomo Negro, Pimienta Larga
+**🌿 Ingredientes:** Sal Marina Entrefina, Sumac, Pimienta Larga Quebrada, Cardamomo Negro
 
 📦 Envase 100g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
@@ -410,9 +410,11 @@ El arte del crujiente. Una técnica que viaja desde el Japón milenario hasta la
 
 El alma aromática de Georgia en el Cáucaso. Un blend herbáceo y fragante que define la identidad culinaria de una nación puente entre Europa y Asia.
 
-**Ingredientes:** Mejorana, flor de caléndula, ajedrea, albahaca, coriandro, semillas de sésamo, semillas de eneldo, fenogreco, estragón, laurel, semillas de hinojo, azafrán
+**Ingredientes:** Mejorana, ajedrea, flor de caléndula, albahaca, coriandro, semillas de sésamo blanco, fenogreco, estragón, semillas de eneldo, laurel, semillas de apio
 
-**Técnica:** La caléndula da color. La ajedrea es la nota dominante. Azafrán en microdosis (2g/kg).
+**Técnica:** La flor de caléndula aporta el color dorado georgiano. Las semillas de sésamo blanco tostadas actúan como matriz lipídica en molienda para fijar aceites esenciales, y las semillas de apio suman fondo umami.
+
+**⚠️ Alérgenos:** CONTIENE SÉSAMO Y APIO.
 
 **Maridaje:** Pollo tabaka, satsivi, vegetales, sopas, nueces
 

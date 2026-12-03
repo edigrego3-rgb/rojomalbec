@@ -24,12 +24,6 @@ const catalogo_data = [
         "Precio_Venta": 8000
     },
     {
-        "Codigo": "L SROR",
-        "Nombre": "Sal de Rosas y Romero",
-        "Precio_Mayorista": 3500,
-        "Precio_Venta": 8000
-    },
-    {
         "Codigo": "L SDES",
         "Nombre": "Sal del Desierto",
         "Precio_Mayorista": 8200,
@@ -74,12 +68,6 @@ const catalogo_data = [
     {
         "Codigo": "L CRIO",
         "Nombre": "Criolla Deshidratada",
-        "Precio_Mayorista": 4200,
-        "Precio_Venta": 12000
-    },
-    {
-        "Codigo": "L COLM",
-        "Nombre": "Curry Colombo",
         "Precio_Mayorista": 4200,
         "Precio_Venta": 12000
     },
@@ -224,7 +212,19 @@ const catalogo_data = [
     {
         "Codigo": "L SMTA",
         "Nombre": "SAL AL MALBEC & TÉ AHUMADO",
-        "Precio_Mayorista": 7000,
+        "Precio_Mayorista": 6000,
         "Precio_Venta": 8000
+    },
+    {
+        "Codigo": "L SMPR",
+        "Nombre": "SAL MARINA POULET RÔTI",
+        "Precio_Mayorista": 3200,
+        "Precio_Venta": 8000
+    },
+    {
+        "Codigo": "L TOMP",
+        "Nombre": "TOMATE & PUERRO",
+        "Precio_Mayorista": 4200,
+        "Precio_Venta": 12000
     }
 ];
