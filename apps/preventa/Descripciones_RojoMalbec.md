@@ -367,13 +367,13 @@ Vegetales: Probá espolvorear unas batatas o choclos antes de asarlos.
 
 ## Criolla Deshidratada 🥗
 
-Nuestra esencia pampina convertida en polvo mágico. Tomate, morrón y cebolla: el tríptico sagrado que define la mesa argentina.
+Nuestra esencia pampeana convertida en mix criollo 0% Sal Agregada. Cebolla en escama crocante, tomate en hojuelas de elaboración artesanal y morrón rojo, terminados con verdeo, perejil, pimienta negra quebrada y ajo granulado. Sin harinas ni cebolla frita.
 
-**Ingredientes:** Tomate deshidratado, cebolla crispy, morrón rojo deshidratado, cebolla de verdeo, ají molido, orégano, ajo granulado, estragón
+**Ingredientes:** Cebolla en escama, tomate deshidratado en hojuelas, morrón rojo deshidratado, cebolla de verdeo, ají molido, perejil deshidratado, orégano, pimienta negra quebrada, ajo granulado, vitamina E tocoferol
 
-**Técnica:** Vegetales deshidratados a 55°C hasta crujientes. La cebolla crispy aporta textura. Molienda gruesa.
+**Modo de uso:** Hidratar 30 g en 60 ml de agua tibia (+ sal a gusto) durante 10 min; sumar 30 ml de vinagre y 50 ml de aceite y reposar 10 min más. También directo en sofritos y guisos.
 
-**Maridaje:** Empanadas, guisos, carnes, huevos, arroces, sopas
+**Maridaje:** Asados, empanadas, choripanes, guisos, carnes, huevos y bruschettas.
 
 ---
 

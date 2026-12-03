@@ -112,7 +112,7 @@ CATALOGO_DESCRIPCIONES = {
     "advieh persa": "La Joya de Iran. Blend floral con rosas y azafran. Para arroces perfumados o cordero de autor.",
     "ajo a las hierbas gourmet": "Perfil provenzal con lavanda y estragon. Para pastas, pizzas o mantequillas compuestas.",
     "bbq rojo malbec": "Rub premium con shiitake y cafe. Disenado para largas cocciones tipo brisket o costillar.",
-    "criolla deshidratada": "Esencia pampeana con tomate y cebolla crispy. Para empanadas, salsas y sofritos criollos.",
+    "criolla deshidratada": "Esencia pampeana 0% sal con cebolla en escama, tomate en hojuelas, morron rojo, verdeo y perejil. Para asados y guisos.",
     "curry colombo": "Fusion de las Antillas. Vital para platos con leche de coco, pescados e ingredientes tropicales.",
     "crocante panko sesamo limon": "Textura y frescura citrica. Rebozado final para pescados, mariscos o gratinados.",
     "khmeli suneli": "Bouquet georgiano herbal. Unico para estofados de invierno y zapallos asados.",
