@@ -289,7 +289,7 @@ La joya de la cocina iraní. Un blend que cuenta historias de palacios de mármo
 
 Más que un condimento, un perfume para tu cocina.
 
-Olvídate del ajo en polvo industrial. Este es un blend de autor diseñado con 14 ingredientes seleccionados para crear capas de sabor. Una base de ajo y cebolla potentes, equilibrados con notas cítricas y un bouquet de hierbas finas.
+Olvídate del ajo en polvo industrial. Este es un blend de autor diseñado con 17 ingredientes seleccionados para crear capas de sabor. Una base de ajo y cebolla potentes, equilibrados con notas cítricas y un bouquet de hierbas finas.
 
 ✨ La Diferencia Gourmet:
 
@@ -313,7 +313,7 @@ Carnes Blancas: Frota pollo, cerdo o pescado antes de hornear.
 
 Hidrátalo con un poco de aceite de oliva unos minutos antes de usar. Esto despierta el limón y las hierbas secas, recuperando la frescura original del "jardín" antes de cocinar.
 
-**🌿 Ingredientes:** Ajo Granulado, Semillas de Hinojo, Romero, Tomillo, Albahaca, Mejorana, Estragon, Cebolla en Escama, Cascara de Limon Deshidratada, Azucar Mascabo, Pimienta Negra en Grano, Semillas de Apio, Flor de Lavanda
+**🌿 Ingredientes:** Ajo Granulado, Cebolla en Escama, Cáscara de Limón Deshidratada, Azúcar Mascabo, Albahaca, Semillas de Hinojo, Tomillo, Romero, Mejorana, Pimienta Negra en Grano, Fosfato Tricálcico, Estragón, Semillas de Apio, Aceite de Oliva Extra Virgen, Flor de Lavanda, Arroz Parborizado. Antioxidante: Vitamina E (Tocoferol). **⚠️ CONTIENE APIO · 0% SAL AGREGADA.**
 
 📦 Envase 50g · Hecho a mano · Producto artesanal · Traslasierra 🌐 rojomalbec.com.ar
 ---
