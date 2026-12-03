@@ -769,11 +769,11 @@ Una versión seca y auténtica del clásico *pesto alla Trapanese* siciliano, el
 * **Modo de uso (2 pasos):** Hidratar **1 cda colmada (`15 g`)** con **1 cda (`15 ml`) de agua tibia durante 1–2 minutos** y luego emulsionar con **2–3 cdas (`30–45 ml`) de aceite de oliva virgen extra**.
 * **Ideal para:** Pastas (sumando un chorrito del agua de cocción), bruschettas de masa madre, burratas frescas, pescados blancos al horno o vegetales asados.
 
-## Mole Mexicano 🌶️
-**Profundo, terroso y con alma de cacao amargo.**  
-Una obra maestra de paciencia y equilibrio inspirada en las cocinas de Oaxaca. Este mole de autor es una experiencia oscura y compleja donde las notas tostadas del sésamo entero chocan contra el dulzor terroso del cacao amargo y el picor gentil de los chiles. No usamos espesantes industriales: la textura sedosa y el cuerpo se logran naturalmente al rehidratarse en la sartén.
-* **Ingredientes:** Cacao amargo puro, chiles secos seleccionados, sésamo entero tostado, sal de Maras, tomate deshidratado, canela, especias dulces y un toque de humo. (100% Clean Label, sin aditivos).
-* **Ideal para:** Rehidratar con caldo caliente de pollo o vegetales hasta lograr una salsa espesa y brillante. Clásico para napar pollo desmechado, enchiladas, tacos de cerdo o vegetales asados (coliflor, calabaza). Un manjar ancestral directo a tu mesa.
+## Mole Mexicano de Autor 🌶️
+**Profundo, terroso y con alma de cacao amargo (sin picor agresivo).**  
+Una obra maestra de equilibrio inspirada en las cocinas de Oaxaca y Puebla. Un polvo borgoña profundo con destellos dorados de sésamo entero donde el cacao amargo alcalino, el pimentón dulce 200 ASTA, el pimentón ahumado y el achiote emulan el cuerpo de los chiles ancho y mulato (sin chiles picantes), fusionados con cascarilla de café, tomate, Sal de Maras peruana y el ñaco tostado que aporta sedosidad natural en sartén.  
+* **Ingredientes:** Pimentón dulce (200 ASTA), ñaco tostado (harina de trigo), cacao amargo alcalino, semillas de sésamo blanco tostado, cebolla en escama, azúcar mascabo, tomate deshidratado, cascarilla de café, sal de Maras, pimentón ahumado, ajo granulado, achiote, canela quebrada, pimienta de Jamaica, comino en grano, orégano, clavo de olor. Antioxidante: vitamina E (tocoferol). **⚠️ CONTIENE TRIGO (GLUTEN) Y SÉSAMO. NO APTO PARA CELÍACOS.**
+* **Ideal para:** Tostar 30 segundos en sartén con carne desmechada caliente y sus jugos, desglasar con agua tibia o caldo hasta lograr una salsa brillante. Clásico para pollo, enchiladas, tacos de cerdo o rub en carnes.
 
 ## Quatre Épices Ancestral 🇫🇷
 **El secreto mejor guardado de la gastronomía francesa clásica (0% Sal Agregada).**  

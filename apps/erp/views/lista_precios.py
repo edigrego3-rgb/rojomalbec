@@ -117,6 +117,8 @@ CATALOGO_DESCRIPCIONES = {
     "crocante panko sesamo limon": "Textura y frescura citrica. Rebozado final para pescados, mariscos o gratinados.",
     "khmeli suneli": "Bouquet georgiano herbal. Unico para estofados de invierno y zapallos asados.",
     "muddica atturrata": "Queso de los pobres. Terminacion siciliana crocante para pastas y ensaladas.",
+    "mole mexicano": "Cacao amargo, pimenton 200 ASTA, naco tostado y sesamo. Salsa o rub mexicano sin aditivos (contiene gluten y sesamo).",
+    "mole mexicano de autor": "Cacao amargo, pimenton 200 ASTA, naco tostado y sesamo. Salsa o rub mexicano sin aditivos (contiene gluten y sesamo).",
     "nanami togarashi": "Sabores de Japon. Toque citrico y picante para ramens y platos asiaticos.",
     "panch phoron": "Cinco semillas de Bengala. Templar en ghee para aromatizar dals, Pescados o Legumbres.",
     "pesto siciliano con pistacho": "Pistacho de estilo Bronte (36,5%) y tomate alla Trapanese (100% vegetal). Hidratar 1 cda en agua tibia y emulsionar con oliva.",
