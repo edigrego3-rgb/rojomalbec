@@ -765,7 +765,7 @@ El carácter de la tierra con el brillo del sol. Un té de guarda con alma de vi
 ## Pesto Siciliano con Pistacho 🌿
 **El oro verde del Etna hecho pesto.**  
 Una variante aristocrática, fresca y crocante del pesto genovés tradicional. En lugar de piñones, utilizamos puro pistacho partido (inspirado en los famosos pistachos de Bronte cultivados sobre las cenizas del volcán Etna), lo que le otorga una textura rústica inigualable. La dulzura del tomate deshidratado y el carácter de las semillas de hinojo se entrelazan con la albahaca para lograr una salsa profunda, umami y vibrante.
-* **Ingredientes:** Pistacho partido, tomate deshidratado, levadura nutricional, albahaca, sal marina, perejil, cebolla, pimienta blanca, cayena, cáscara de limón, semillas de hinojo y hojas de hinojo.
+* **Ingredientes:** Pistacho partido, tomate deshidratado, albahaca, sal marina, ajo granulado, perejil, zanahoria deshidratada, hongo shiitake, pimienta blanca, semillas de hinojo, hojas de hinojo, cayena amarilla y cáscara de limón. Antioxidante: vitamina E (tocoferol). **Contiene pistacho (fruto seco).**
 * **Ideal para:** Rehidratar con un hilo de buen aceite de oliva virgen extra y un cucharón del agua de cocción de la pasta. Increíble sobre burratas frescas, bruschettas de masa madre, pescados blancos al horno o para elevar una simple ensalada de tomates reliquia.
 
 ## Mole Mexicano 🌶️
