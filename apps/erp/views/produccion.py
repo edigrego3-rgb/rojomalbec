@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 from modules.data_manager import (
     get_df,
+    load_data,
     save_data,
     calcular_stock_actual,
     consumir_stock_fifo,
