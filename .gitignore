@@ -59,6 +59,12 @@ backup/
 *.old
 *.tmp
 
+# Documentos y fichas técnicas privadas de producción (nunca subir al repo)
+*.docx
+vademecum_docs/
+*/vademecum_docs/
+**/vademecum_docs/
+
 # Archivos del sistema operativo
 Thumbs.db
 desktop.ini

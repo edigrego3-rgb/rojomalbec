@@ -1,5 +1,7 @@
 
 # views/produccion.py
+import os
+import re
 import streamlit as st
 import pandas as pd
 import uuid
@@ -7,6 +9,17 @@ from datetime import datetime
 from modules.data_manager import get_df, save_data, calcular_stock_actual, consumir_stock_fifo, auto_generar_codigo
 from modules.conversions import convertir_a_base
 from modules.etiquetas_png import generar_etiqueta_lote_png
+from modules.vademecum import (
+    CATEGORY_META,
+    STATUS_META,
+    cargar_fichas_vademecum,
+    cruzar_formula_con_stock,
+    generar_hoja_cocina_pdf,
+    generar_vademecum_html,
+    get_vademecum_docs_dir,
+    guardar_docx_vademecum,
+    vincular_receta_erp,
+)
 
 # OBSOLETO: Esta función ya no se usa. La nueva lógica permite input manual del gramaje.
 # Se mantiene comentada por referencia histórica.
@@ -39,6 +52,17 @@ from modules.etiquetas_png import generar_etiqueta_lote_png
 
 
 def render_produccion_tab():
+    tab_lote, tab_vademecum = st.tabs([
+        "🛒 Armar Lote y Descontar Stock",
+        "📖 Vademécum & Hoja de Cocina",
+    ])
+    with tab_lote:
+        _render_armar_lote()
+    with tab_vademecum:
+        _render_vademecum_subtab()
+
+
+def _render_armar_lote():
     st.subheader("🛒 Carrito de Producción: Requerimientos Consolidados y Costeo Real")
     
     df_r = get_df("recetas")
@@ -355,3 +379,298 @@ def render_produccion_tab():
                         st.session_state['ver_requerimientos'] = False
                         if 'fraccionamiento_manual' in st.session_state: del st.session_state['fraccionamiento_manual']
                         st.rerun()
+
+
+def _obtener_fichas_vademecum_cached(forzar_recarga=False):
+    """Mantiene las fichas parseadas en session_state para agilizar la navegación."""
+    if forzar_recarga or "vad_fichas_cache" not in st.session_state:
+        st.session_state["vad_fichas_cache"] = cargar_fichas_vademecum()
+    return st.session_state["vad_fichas_cache"]
+
+
+def _formatear_estado_stock_mp(row):
+    """Devuelve etiqueta legible de disponibilidad de Materia Prima para la tabla."""
+    est = row.get("estado", "sin_vincular")
+    unit = row.get("unit", "g")
+    if est == "ok":
+        return f"✅ OK ({row['stock_disp']:,.0f} {unit})"
+    if est == "justo":
+        return f"⚠️ Justo ({row['stock_disp']:,.0f} {unit})"
+    if est == "faltante":
+        return f"❌ Falta {row['faltante']:,.0f} {unit} (hay {row['stock_disp']:,.0f})"
+    return "ℹ️ Sin cruce directo MP"
+
+
+def _render_vademecum_subtab():
+    """Subsolapa del Vademécum Privado: buscador, escalador, cruce de stock, POE y Hoja A4."""
+    st.subheader("📖 Vademécum Privado & Hoja de Cocina (POE)")
+
+    col_top1, col_top2 = st.columns([4, 1])
+    with col_top1:
+        st.caption("Recetario técnico de autor confidencial con escalado en gramos, chequeo de Materia Prima e impresión para mesada.")
+    with col_top2:
+        if st.button("🔄 Recargar Fichas", key="vad_btn_reload", use_container_width=True):
+            _obtener_fichas_vademecum_cached(forzar_recarga=True)
+            st.rerun()
+
+    fichas = _obtener_fichas_vademecum_cached()
+
+    # Subida segura de fichas .docx al almacenamiento privado
+    with st.expander("📤 Cargar o actualizar Ficha Técnica (.docx)", expanded=False):
+        st.caption(f"Carpeta privada del servidor: `{get_vademecum_docs_dir()}` (no se sube a GitHub).")
+        uploaded_docx = st.file_uploader(
+            "Seleccioná un archivo .docx de ficha técnica",
+            type=["docx"],
+            key="vad_uploader_docx",
+        )
+        if uploaded_docx is not None and st.button("💾 Guardar ficha en el Vademécum", key="vad_btn_save_docx", type="primary"):
+            try:
+                saved = guardar_docx_vademecum(uploaded_docx)
+                _obtener_fichas_vademecum_cached(forzar_recarga=True)
+                st.success(f"Ficha guardada correctamente: {os.path.basename(saved)}")
+                st.rerun()
+            except Exception as err:
+                st.error(f"No se pudo guardar el archivo: {err}")
+
+    if not fichas:
+        st.warning("No se encontraron fichas técnicas (.docx) en el directorio privado del servidor.")
+        return
+
+    df_r = get_df("recetas")
+    df_i = get_df("ingredientes")
+    df_sl = get_df("stock_log")
+    df_stock = calcular_stock_actual(df_sl, df_i)
+
+    # Enriquecer con vinculación en vivo contra RojoMalbec DB
+    fichas_meta = {f["id"]: vincular_receta_erp(f, df_r) for f in fichas}
+
+    # Filtros de categoría, estado y texto
+    opciones_cat = {
+        "Todas": "all",
+        "🧂 Sales": "sales",
+        "🌿 Blends": "blends",
+        "🌶️ Pimientas": "pimientas",
+        "🍵 Tés": "tes",
+        "📝 Solo Ficha / Sin alta ERP": "solo_ficha",
+        "🗄️ Archivadas": "archivada",
+    }
+    col_f1, col_f2 = st.columns([2, 2])
+    with col_f1:
+        cat_label = st.selectbox("Filtrar por Línea / Estado", list(opciones_cat.keys()), key="vad_filtro_cat")
+    with col_f2:
+        query = st.text_input("Buscar receta o ingrediente", placeholder="Ej: Malbec, Pistacho, Cardamomo...", key="vad_busqueda").strip().lower()
+
+    cat_code = opciones_cat[cat_label]
+    filtradas = []
+    for f in fichas:
+        meta = fichas_meta[f["id"]]
+        estado = meta["estado_key"]
+        if cat_code == "solo_ficha" and estado != "solo_ficha":
+            continue
+        elif cat_code == "archivada" and estado != "archivada":
+            continue
+        elif cat_code in CATEGORY_META:
+            if f["category"] != cat_code or estado == "archivada":
+                continue
+
+        if query:
+            texto_ing = " ".join(x.get("name", "") for x in f.get("formula", [])).lower()
+            haystack = f"{f['name']} {f.get('tagline', '')} {texto_ing}".lower()
+            if query not in haystack:
+                continue
+        filtradas.append(f)
+
+    if not filtradas:
+        st.info("No hay fichas que coincidan con ese filtro.")
+        return
+
+    # Botón global de exportación offline al celular
+    col_sel, col_html = st.columns([3, 1])
+    with col_sel:
+        etiquetas_sel = []
+        id_por_etiqueta = {}
+        for f in filtradas:
+            cat_info = CATEGORY_META.get(f["category"], {"emoji": "🧪"})
+            meta = fichas_meta[f["id"]]
+            suf = f" [{meta['estado_label']}]" if meta["estado_key"] != "activa" else ""
+            etq = f"{cat_info['emoji']} {f['name']}{suf}"
+            etiquetas_sel.append(etq)
+            id_por_etiqueta[etq] = f["id"]
+
+        sel_etq = st.selectbox(
+            f"Seleccionar Ficha Técnica ({len(filtradas)} disponibles)",
+            options=etiquetas_sel,
+            key="vad_sel_ficha",
+        )
+    with col_html:
+        st.markdown("<div style='height: 27px'></div>", unsafe_allow_html=True)
+        html_offline = generar_vademecum_html(fichas)
+        st.download_button(
+            label="📱 Vademécum Offline (.html)",
+            data=html_offline.encode("utf-8"),
+            file_name="vademecum_privado.html",
+            mime="text/html",
+            use_container_width=True,
+            key="vad_btn_dl_html",
+        )
+
+    ficha_id_sel = id_por_etiqueta[sel_etq]
+    ficha = next(f for f in filtradas if f["id"] == ficha_id_sel)
+    meta = fichas_meta[ficha["id"]]
+
+    # Tarjeta de encabezado técnico
+    st.markdown("---")
+    cat_info = CATEGORY_META.get(ficha["category"], {"label": "Blends", "emoji": "🧪"})
+    col_h1, col_h2, col_h3 = st.columns([3, 1, 1])
+    with col_h1:
+        st.markdown(f"### {cat_info['emoji']} {ficha['name']}")
+        if ficha.get("tagline"):
+            st.caption(ficha["tagline"])
+        if ficha.get("botanicals"):
+            st.caption(f"🌿 {ficha['botanicals']}")
+    with col_h2:
+        if meta["estado_key"] == "activa":
+            st.success(f"✅ {meta['estado_label']}")
+        elif meta["estado_key"] == "solo_ficha":
+            st.warning(f"📝 {meta['estado_label']}")
+        else:
+            st.error(f"🗄️ {meta['estado_label']}")
+        if meta.get("codigo"):
+            st.caption(f"Código ERP: `{meta['codigo']}`")
+    with col_h3:
+        st.metric("Base Ficha", f"{ficha.get('batch_size', 1000.0):,.0f} g")
+        if ficha.get("mod_date"):
+            st.caption(f"Act.: {ficha['mod_date']}")
+
+    if ficha.get("allergens"):
+        st.warning(f"⚠️ **Alérgenos / Declaración:** {ficha['allergens']}")
+
+    # Escalador de tamaño de lote
+    key_target = f"vad_target_g_{ficha['id']}"
+    if key_target not in st.session_state:
+        st.session_state[key_target] = float(ficha.get("batch_size") or 1000.0)
+
+    st.markdown("#### ⚖️ Escalador de Lote y Cruce de Stock (MP)")
+    presets = [("100 g", 100.0), ("250 g", 250.0), ("500 g", 500.0), ("1 kg", 1000.0), ("2 kg", 2000.0), ("5 kg", 5000.0)]
+    cols_p = st.columns(len(presets) + 1)
+    for idx_p, (lbl_p, val_p) in enumerate(presets):
+        tipo_btn = "primary" if abs(st.session_state[key_target] - val_p) < 0.1 else "secondary"
+        if cols_p[idx_p].button(lbl_p, key=f"vad_pre_{ficha['id']}_{int(val_p)}", type=tipo_btn, use_container_width=True):
+            st.session_state[key_target] = val_p
+            st.rerun()
+
+    with cols_p[-1]:
+        target_g = st.number_input(
+            "Gramos lote (g)",
+            min_value=10.0,
+            step=50.0,
+            key=key_target,
+            label_visibility="collapsed",
+        )
+
+    gramaje_v = meta.get("gramaje_venta", 0.0) or 0.0
+    env_txt = f" · Rinde aprox. **{round(target_g / gramaje_v)} frascos** de **{gramaje_v:.0f} g**" if gramaje_v > 0 else ""
+    st.markdown(f"**Lote seleccionado:** `{target_g:,.0f} g` (`{target_g / 1000.0:.2f} kg`){env_txt}")
+
+    # Calcular cruce contra Stock MP actual
+    filas_cruce = cruzar_formula_con_stock(ficha.get("formula", []), ficha.get("batch_size", 1000.0), target_g, df_stock)
+    ings_solo = [r for r in filas_cruce if r.get("type") == "ingredient"]
+    faltantes = [r for r in ings_solo if r.get("estado") == "faltante"]
+    justos = [r for r in ings_solo if r.get("estado") == "justo"]
+
+    if ings_solo:
+        if faltantes:
+            st.error(f"❌ Faltante en Stock MP para este lote ({len(faltantes)} ingrediente/s): " + ", ".join(r["name"] for r in faltantes))
+        elif justos:
+            st.warning(f"⚠️ Stock justo en {len(justos)} ingrediente/s. Conviene revisar antes de empezar.")
+        elif any(r.get("estado") == "ok" for r in ings_solo):
+            st.success("✅ Materia prima disponible verificada en RojoMalbec DB para los ingredientes vinculados.")
+
+        tabla_ui = []
+        for r in filas_cruce:
+            if r.get("type") == "divider":
+                tabla_ui.append({
+                    "Ingrediente (Ficha Técnica)": f"── {r['name']} ──",
+                    "Función": "",
+                    "%": None,
+                    "Peso Lote": "",
+                    "Materia Prima ERP": "",
+                    "Stock Disponible": "",
+                })
+                continue
+            peso = float(r.get("qty", 0.0))
+            unit = r.get("unit", "g")
+            peso_str = f"{peso:,.1f} {unit}" if peso < 10 else (f"{peso:,.0f} {unit}" if abs(peso - round(peso)) < 0.05 else f"{peso:,.1f} {unit}")
+            tabla_ui.append({
+                "Ingrediente (Ficha Técnica)": r["name"],
+                "Función": r.get("func") or "-",
+                "%": round(float(r.get("pct", 0.0)), 2),
+                "Peso Lote": peso_str,
+                "Materia Prima ERP": r.get("mp_erp") or "-",
+                "Stock Disponible": _formatear_estado_stock_mp(r),
+            })
+
+        st.dataframe(pd.DataFrame(tabla_ui), use_container_width=True, hide_index=True)
+
+        # Checklist de mesada para tablet/celular + descargas PDF
+        col_btn1, col_btn2 = st.columns([2, 2])
+        with col_btn1:
+            try:
+                pdf_bytes = generar_hoja_cocina_pdf(ficha, target_g, filas_cruce, meta_erp=meta)
+                nom_pdf = re.sub(r"[^A-Za-z0-9_-]", "_", ficha["id"])
+                st.download_button(
+                    label=f"📄 Descargar Hoja de Cocina A4 ({target_g:,.0f} g)",
+                    data=pdf_bytes,
+                    file_name=f"Hoja_Cocina_{nom_pdf}_{int(target_g)}g.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True,
+                    key=f"vad_btn_pdf_{ficha['id']}",
+                )
+            except Exception as err_pdf:
+                st.error(f"Error generando PDF: {err_pdf}")
+
+        with col_btn2:
+            if st.button("🧹 Limpiar tildes de esta ficha", key=f"vad_reset_chk_{ficha['id']}", use_container_width=True):
+                for idx_r in range(len(filas_cruce)):
+                    st.session_state.pop(f"vad_chk_{ficha['id']}_{idx_r}", None)
+                for idx_s in range(len(ficha.get("sections", []))):
+                    for idx_c in range(80):
+                        st.session_state.pop(f"vad_step_{ficha['id']}_{idx_s}_{idx_c}", None)
+                st.rerun()
+
+        with st.expander("☑️ Checklist interactivo de pesaje en pantalla", expanded=False):
+            for idx_r, r in enumerate(filas_cruce):
+                if r.get("type") == "divider":
+                    st.markdown(f"**{r['name']}**")
+                    continue
+                peso = float(r.get("qty", 0.0))
+                unit = r.get("unit", "g")
+                st.checkbox(
+                    f"**{r['name']}** — `{peso:,.1f} {unit}` ({r.get('pct', 0.0):.1f}%)",
+                    key=f"vad_chk_{ficha['id']}_{idx_r}",
+                )
+
+    # Secciones POE y Notas Técnicas
+    secciones = ficha.get("sections", [])
+    if secciones:
+        st.markdown("#### 📋 Procedimiento Operativo (POE) y Especificaciones")
+        for idx_s, sec in enumerate(secciones):
+            titulo_s = sec.get("title", f"Sección {idx_s + 1}")
+            expandir_por_defecto = any(k in titulo_s.upper() for k in ["MÉTODO", "METODO", "ELABORACIÓN", "ELABORACION", "PROCESO", "PROCEDIMIENTO", "PASO"])
+            with st.expander(titulo_s, expanded=expandir_por_defecto):
+                for idx_c, item in enumerate(sec.get("content", [])):
+                    if item.get("type") == "p":
+                        txt = item.get("text", "")
+                        if re.match(r"^(PASO|\d+[.)])", txt.strip().upper()):
+                            st.checkbox(txt, key=f"vad_step_{ficha['id']}_{idx_s}_{idx_c}")
+                        else:
+                            st.markdown(txt)
+                    elif item.get("type") == "table":
+                        tbl = item.get("data") or []
+                        if tbl:
+                            if len(tbl) > 1 and len(set(len(r) for r in tbl)) == 1:
+                                df_sec = pd.DataFrame(tbl[1:], columns=tbl[0])
+                                st.dataframe(df_sec, use_container_width=True, hide_index=True)
+                            else:
+                                st.table(tbl)
