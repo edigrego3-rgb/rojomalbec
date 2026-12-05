@@ -831,7 +831,7 @@ def generar_hoja_cocina_pdf(recipe, target_g, filas_cruce, meta_erp=None):
     # Caja resumen del lote
     gramaje_env = (meta_erp or {}).get("gramaje_venta", 0.0) or 0.0
     codigo_erp = (meta_erp or {}).get("codigo", "") or recipe.get("id", "")[:14]
-    env_texto = f"~{round(float(target_g) / gramaje_env)} frascos x {gramaje_env:.0f} g" if gramaje_env > 0 else "Según fraccionamiento"
+    env_texto = f"~{round(float(target_g) / gramaje_env)} envases x {gramaje_env:.0f} g" if gramaje_env > 0 else "Según fraccionamiento"
     lote_kg = float(target_g) / 1000.0
 
     pdf.set_fill_color(246, 243, 241)
@@ -981,7 +981,7 @@ def renderizar_ficha_vademecum_html(recipe, target_g, filas_cruce, meta_erp=None
     gramaje_v = float(meta.get("gramaje_venta", 0.0) or 0.0)
     target_val = float(target_g or 1000.0)
     lote_kg = target_val / 1000.0
-    env_est = f" · ~{round(target_val / gramaje_v)} frascos x {gramaje_v:.0f} g" if gramaje_v > 0 else ""
+    env_est = f" · ~{round(target_val / gramaje_v)} envases x {gramaje_v:.0f} g" if gramaje_v > 0 else ""
 
     if estado_key == "activa":
         badge_cls, badge_ico = "badge-ok", "✓"

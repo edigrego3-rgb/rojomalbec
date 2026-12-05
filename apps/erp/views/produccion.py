@@ -191,13 +191,25 @@ def _render_armar_lote():
                 key="lote_prod_sel",
             )
 
-        # Presets rápidos (250g, 500g, 1kg, 2kg, 5kg) + gramos manuales + botón Agregar
+        ya_en_carrito = prod_lote_sel in st.session_state["lote_carrito_gramos"]
+        if st.session_state.get("lote_ultimo_prod_sel") != prod_lote_sel:
+            st.session_state["lote_ultimo_prod_sel"] = prod_lote_sel
+            if ya_en_carrito:
+                st.session_state["lote_inp_gramos"] = float(st.session_state["lote_carrito_gramos"][prod_lote_sel])
+
+        # Presets rápidos (250g, 500g, 1kg, 2kg, 5kg) + gramos manuales + Agregar/Actualizar
         presets_lote = [("250 g", 250.0), ("500 g", 500.0), ("1 kg", 1000.0), ("2 kg", 2000.0), ("5 kg", 5000.0)]
         cols_lp = st.columns([0.9, 0.9, 0.9, 0.9, 0.9, 1.35, 1.5])
+        ref_highlight = float(st.session_state["lote_carrito_gramos"][prod_lote_sel]) if ya_en_carrito else float(st.session_state["lote_inp_gramos"])
         for idx_lp, (lbl_lp, val_lp) in enumerate(presets_lote):
-            t_btn = "primary" if abs(st.session_state["lote_inp_gramos"] - val_lp) < 0.1 else "secondary"
+            t_btn = "primary" if abs(ref_highlight - val_lp) < 0.1 else "secondary"
             if cols_lp[idx_lp].button(lbl_lp, key=f"lote_pre_{int(val_lp)}", type=t_btn, use_container_width=True):
                 st.session_state["lote_inp_gramos"] = val_lp
+                if ya_en_carrito:
+                    st.session_state["lote_carrito_gramos"][prod_lote_sel] = val_lp
+                    st.session_state[f"lote_cart_qty_{prod_lote_sel}"] = val_lp
+                    if "fraccionamiento_manual" in st.session_state:
+                        st.session_state["fraccionamiento_manual"].pop(prod_lote_sel, None)
                 st.rerun()
 
         with cols_lp[5]:
@@ -210,17 +222,28 @@ def _render_armar_lote():
             )
 
         with cols_lp[6]:
-            if st.button("➕ Agregar al Lote", key="lote_btn_add", type="primary", use_container_width=True):
-                actual_g = float(st.session_state["lote_carrito_gramos"].get(prod_lote_sel, 0.0))
-                nuevo_total_g = actual_g + float(cant_lote_g)
-                st.session_state["lote_carrito_gramos"][prod_lote_sel] = nuevo_total_g
-                st.session_state[f"lote_cart_qty_{prod_lote_sel}"] = nuevo_total_g
-                st.session_state["ver_requerimientos"] = False
+            lbl_accion = "🔄 Actualizar Lote" if ya_en_carrito else "➕ Agregar al Lote"
+            if st.button(lbl_accion, key="lote_btn_add", type="primary", use_container_width=True):
+                nuevo_val_g = float(cant_lote_g)
+                st.session_state["lote_carrito_gramos"][prod_lote_sel] = nuevo_val_g
+                st.session_state[f"lote_cart_qty_{prod_lote_sel}"] = nuevo_val_g
+                if ya_en_carrito:
+                    if "fraccionamiento_manual" in st.session_state:
+                        st.session_state["fraccionamiento_manual"].pop(prod_lote_sel, None)
+                else:
+                    st.session_state["ver_requerimientos"] = False
                 st.rerun()
 
         gv_sel = gv_por_nombre.get(prod_lote_sel, 0.0)
-        rinde_txt = f" · ~{round(cant_lote_g / gv_sel)} frascos × {gv_sel:.0f} g" if gv_sel > 0 else ""
-        st.caption(f"A agregar: **{prod_lote_sel}** — `{cant_lote_g:,.0f} g` (`{cant_lote_g / 1000.0:.2f} kg`){rinde_txt}")
+        rinde_txt = f" · ~{round(cant_lote_g / gv_sel)} envases × {gv_sel:.0f} g" if gv_sel > 0 else ""
+        if ya_en_carrito:
+            gr_en_cart = float(st.session_state["lote_carrito_gramos"][prod_lote_sel])
+            st.caption(
+                f"Ya en el carrito: **{prod_lote_sel}** con `{gr_en_cart:,.0f} g` (`{gr_en_cart / 1000.0:.2f} kg`). "
+                "Tocá otro tamaño arriba o editá el número y apretá **🔄 Actualizar Lote**."
+            )
+        else:
+            st.caption(f"A agregar: **{prod_lote_sel}** — `{cant_lote_g:,.0f} g` (`{cant_lote_g / 1000.0:.2f} kg`){rinde_txt}")
 
         # Carrito compacto (Producto y Cantidad pegados sin mar vacío)
         carrito_actual = st.session_state["lote_carrito_gramos"]
