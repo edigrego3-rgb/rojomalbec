@@ -7,7 +7,39 @@ import io
 import base64
 import barcode
 from barcode.writer import ImageWriter
-from modules.data_manager import get_df, save_data, calculate_recipe_cost_per_kg, calcular_stock_actual , load_data, auto_generar_codigo
+from modules.data_manager import (
+    get_df,
+    save_data,
+    calculate_recipe_cost_per_kg,
+    calcular_stock_actual,
+    load_data,
+    auto_generar_codigo,
+    clasificar_categoria_receta,
+    es_receta_archivada,
+    filtrar_y_ordenar_recetas,
+    RECETA_CATEGORIAS_ORDEN,
+)
+
+
+def _ordenar_detalles_anmat(df_det):
+    """Ordena ingredientes de una receta según criterio ANMAT: masa > volumen > unidades (desc)."""
+    if df_det is None or df_det.empty:
+        return df_det
+    df_res = df_det.copy().reset_index(drop=True)
+
+    def _sort_key(row):
+        unidad = str(row["Unidad_Consumo"]).lower().strip()
+        val_base = convertir_a_base(row["Cantidad"], unidad)
+        if unidad in ["kg", "g"]:
+            prioridad = 0
+        elif unidad in ["lt", "ml"]:
+            prioridad = 1
+        else:
+            prioridad = 2
+        return (prioridad, -val_base)
+
+    df_res["_sort_key"] = df_res.apply(_sort_key, axis=1)
+    return df_res.sort_values(by="_sort_key", ascending=True).drop(columns=["_sort_key"])
 from modules.conversions import UNIDADES_CONSUMO, convertir_a_base
 from modules.nutrition import calculate_recipe_composition, get_ingredient_nutrition
 
@@ -281,12 +313,49 @@ def render_recetas_tab():
 
     with col2:
         st.markdown("### 🛠️ Modificar Recetas Existentes")
-        
-        if "Archivada" not in df_r.columns: df_r["Archivada"] = False
-        df_r_mostrar = df_r if mostrar_archivadas else df_r[df_r["Archivada"].astype(str).str.lower() != "true"]
-        
+
+        if "Archivada" not in df_r.columns:
+            df_r["Archivada"] = False
+
+        df_r_base = filtrar_y_ordenar_recetas(df_r, incluir_archivadas=mostrar_archivadas)
+        cats_disponibles = ["Todas"]
+        if df_r_base is not None and not df_r_base.empty:
+            cats_presentes = set(df_r_base["Nombre"].apply(clasificar_categoria_receta))
+            cats_disponibles += [c for c in RECETA_CATEGORIAS_ORDEN if c in cats_presentes]
+
+        col_rec_cat, col_rec_sel = st.columns([1.2, 2.3])
+        with col_rec_cat:
+            cat_rec_filtro = st.selectbox(
+                "Línea",
+                options=cats_disponibles,
+                key="rec_edit_cat_filter",
+            )
+
+        df_r_mostrar = filtrar_y_ordenar_recetas(
+            df_r,
+            incluir_archivadas=mostrar_archivadas,
+            categoria=cat_rec_filtro,
+        )
+
         if not df_r_mostrar.empty:
-            receta_a_editar = st.selectbox("Seleccionar Receta para Editar", df_r_mostrar["Nombre"].unique())
+            etiquetas_rec = {}
+            nombres_ord = []
+            for _, row_o in df_r_mostrar.iterrows():
+                nom_o = str(row_o["Nombre"])
+                if nom_o in etiquetas_rec:
+                    continue
+                nombres_ord.append(nom_o)
+                ico = clasificar_categoria_receta(nom_o).split(" ")[0]
+                suf = " [Archivada]" if es_receta_archivada(row_o.get("Archivada", "")) else ""
+                etiquetas_rec[nom_o] = f"{ico} {nom_o}{suf}"
+
+            with col_rec_sel:
+                receta_a_editar = st.selectbox(
+                    f"Seleccionar Receta para Editar ({len(nombres_ord)})",
+                    options=nombres_ord,
+                    format_func=lambda n: etiquetas_rec.get(n, n),
+                    key="rec_edit_sel_producto",
+                )
             
             if receta_a_editar:
                 match_r = df_r_mostrar[df_r_mostrar["Nombre"] == receta_a_editar]
@@ -354,29 +423,7 @@ def render_recetas_tab():
                 detalles_actuales = df_rd[df_rd["Id_Receta"] == rid].copy()
                 
                 if not detalles_actuales.empty:
-                    detalles_actuales = detalles_actuales.reset_index(drop=True)
-                    
-                    # LOGICA DE ORDENAMIENTO POR PESO Y TIPO (ANMAT)
-                    # Prioridad: 0=Masa (kg, g), 1=Volumen (lt, ml), 2=Unidades
-                    def get_sort_key(row):
-                        unidad = str(row["Unidad_Consumo"]).lower().strip()
-                        val_base = convertir_a_base(row["Cantidad"], unidad)
-                        
-                        if unidad in ['kg', 'g']:
-                            prioridad = 0
-                        elif unidad in ['lt', 'ml']:
-                            prioridad = 1
-                        else:
-                            prioridad = 2
-                            
-                        # Retornamos tupla: (Prioridad ASC, Valor Descendente)
-                        # Usamos -val_base para que al ordenar ascendente, los mayores queden arriba
-                        return (prioridad, -val_base)
-
-                    # Aplicar ordenamiento
-                    detalles_actuales["_sort_key"] = detalles_actuales.apply(get_sort_key, axis=1)
-                    detalles_actuales = detalles_actuales.sort_values(by="_sort_key", ascending=True)
-                    detalles_actuales = detalles_actuales.drop(columns=["_sort_key"])
+                    detalles_actuales = _ordenar_detalles_anmat(detalles_actuales)
                     
                     edited_detalles = st.data_editor(
                         detalles_actuales[['Ingrediente', 'Cantidad', 'Unidad_Consumo']],
@@ -448,7 +495,8 @@ def render_recetas_tab():
                 st.markdown("#### ➕ Agregar Nuevo Ingrediente a esta Receta")
                 
                 col_add_i, col_add_c, col_add_u = st.columns([2, 1, 1])
-                new_ing_add = col_add_i.selectbox("Ingrediente", df_i["Nombre"].unique(), key=f"add_ing_sel_{rid}")
+                ing_opts_edit = sorted(df_i["Nombre"].dropna().unique().tolist())
+                new_ing_add = col_add_i.selectbox("Ingrediente", ing_opts_edit, key=f"add_ing_sel_{rid}")
                 new_cant_add = col_add_c.number_input("Cantidad", 0.0, step=0.1, key=f"add_cant_sel_{rid}")
                 new_unit_add = col_add_u.selectbox("Unidad", UNIDADES_CONSUMO, key=f"add_unit_sel_{rid}")
                 
@@ -596,7 +644,7 @@ def render_print_view(rid):
         st.error("No se encontró la receta para imprimir.")
         return
     r_data = match_r.iloc[0]
-    detalles = df_rd[df_rd["Id_Receta"] == rid]
+    detalles = _ordenar_detalles_anmat(df_rd[df_rd["Id_Receta"] == rid])
     
     # 1. ENCABEZADO CON LOGO
     col_l, col_t = st.columns([1, 3])

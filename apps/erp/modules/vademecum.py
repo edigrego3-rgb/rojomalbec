@@ -1136,6 +1136,8 @@ def renderizar_ficha_vademecum_html(recipe, target_g, filas_cruce, meta_erp=None
     border: 1px solid var(--border);
     border-radius: 14px;
     padding: 18px 20px;
+    max-width: 960px;
+    margin: 0 auto;
   }}
   .top-hdr {{
     display: flex;

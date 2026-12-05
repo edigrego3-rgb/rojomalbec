@@ -3,7 +3,7 @@ import streamlit as st
 import pandas as pd
 import io
 from datetime import datetime
-from modules.data_manager import get_df, load_data, calcular_stock_actual
+from modules.data_manager import get_df, load_data, calcular_stock_actual, clasificar_categoria_receta
 from modules.conversions import convertir_a_base
 from views.recetas import obtener_codigo_vendedor
 
@@ -48,18 +48,8 @@ CAT_ORDER = {
 }
 
 def detectar_categoria(nombre_producto):
-    """Detecta la categoría comercial del producto."""
-    nombre = str(nombre_producto).lower()
-    if "sal " in nombre or nombre.startswith("sal"):
-        return "🧂 Sales"
-    elif "té " in nombre or "te " in nombre or "rooibos" in nombre or "karak" in nombre or "cacao" in nombre:
-        return "🍵 Tés"
-    elif "mocktail" in nombre:
-        return "🍹 Mocktails"
-    elif "pimienta" in nombre:
-        return "🌶️ Pimientas"
-    else:
-        return "🌿 Blends"
+    """Detecta la categoría comercial del producto delegando en la clasificación central."""
+    return clasificar_categoria_receta(nombre_producto)
 
 def generar_excel_mayorista(df_input):
     """Genera la planilla Excel (.xlsx) idéntica al formato comercial de vinería/distribuidor."""

@@ -7,7 +7,17 @@ import streamlit.components.v1 as components
 import pandas as pd
 import uuid
 from datetime import datetime
-from modules.data_manager import get_df, save_data, calcular_stock_actual, consumir_stock_fifo, auto_generar_codigo
+from modules.data_manager import (
+    get_df,
+    save_data,
+    calcular_stock_actual,
+    consumir_stock_fifo,
+    auto_generar_codigo,
+    clasificar_categoria_receta,
+    es_receta_archivada,
+    filtrar_y_ordenar_recetas,
+    RECETA_CATEGORIAS_ORDEN,
+)
 from modules.conversions import convertir_a_base
 from modules.etiquetas_png import generar_etiqueta_lote_png
 from modules.vademecum import (
@@ -82,9 +92,19 @@ def _render_armar_lote():
         
         with st.expander("🖨️ Generar e Imprimir Etiqueta PNG para Inkjet", expanded=False):
             st.markdown("#### Generador de Etiquetas Adhesivas de Lote")
-            
-            recetas_nombres = df_r['Nombre'].tolist() if not df_r.empty else []
-            prod_sel = st.selectbox("Seleccionar Producto / Blend / Té", options=["-- Seleccionar Producto --"] + recetas_nombres, key="prod_sel_etiqueta")
+
+            df_r_etq = filtrar_y_ordenar_recetas(df_r, incluir_archivadas=False)
+            recetas_etq = df_r_etq["Nombre"].dropna().unique().tolist() if not df_r_etq.empty else []
+            etq_labels = {
+                n: f"{clasificar_categoria_receta(n).split(' ')[0]} {n}"
+                for n in recetas_etq
+            }
+            prod_sel = st.selectbox(
+                "Seleccionar Producto / Blend / Té",
+                options=["-- Seleccionar Producto --"] + recetas_etq,
+                format_func=lambda n: etq_labels.get(n, n),
+                key="prod_sel_etiqueta",
+            )
             
             lote_sugerido = f"L SLCH-{datetime.now().strftime('%d%m%y')}"
             if prod_sel and prod_sel != "-- Seleccionar Producto --":
@@ -122,32 +142,147 @@ def _render_armar_lote():
                 key=f"btn_dl_etiqueta_png_{prod_sel}"
             )
 
-        st.markdown("### Ingrese la Cantidad (kg) deseada para cada producto:")
-        
-        df_carrito = df_r.copy()
-        df_carrito['Producir (kg)'] = 0.0
-        
-        edited_carrito = st.data_editor(
-            df_carrito[['Nombre', 'Producir (kg)']],
-            column_config={
-                "Nombre": st.column_config.TextColumn(width="large"),
-                "Producir (kg)": st.column_config.NumberColumn(min_value=0.0, default=0.0, step=1.0, width="small") 
-            },
-            key="carrito_produccion",
-            hide_index=True,
-            use_container_width=True
-        )
-        
-        st.session_state['edited_carrito'] = edited_carrito
+        if "lote_carrito_gramos" not in st.session_state:
+            st.session_state["lote_carrito_gramos"] = {}
+        if "lote_inp_gramos" not in st.session_state:
+            st.session_state["lote_inp_gramos"] = 1000.0
 
-        if st.button("Calcular Requerimientos Consolidados", key="btn_calcular_req", type="primary"):
-            st.session_state['ver_requerimientos'] = True
-            # Inicializar los datos de fraccionamiento detectados
-            st.session_state['fraccionamiento_manual'] = {}
-            
+        col_tit, col_arch = st.columns([3, 1])
+        with col_tit:
+            st.markdown("### Elegí el producto y la cantidad a elaborar:")
+        with col_arch:
+            ver_arch_lote = st.toggle("👁️ Ver archivadas", value=False, key="lote_ver_arch")
+
+        df_lote_base = filtrar_y_ordenar_recetas(df_r, incluir_archivadas=ver_arch_lote)
+        cats_lote = ["Todas"]
+        if df_lote_base is not None and not df_lote_base.empty:
+            cats_presentes = set(df_lote_base["Nombre"].apply(clasificar_categoria_receta))
+            cats_lote += [c for c in RECETA_CATEGORIAS_ORDEN if c in cats_presentes]
+
+        col_l_cat, col_l_prod = st.columns([1.2, 2.4])
+        with col_l_cat:
+            cat_lote_sel = st.selectbox("Línea", options=cats_lote, key="lote_cat_filter")
+
+        df_lote_opts = filtrar_y_ordenar_recetas(df_r, incluir_archivadas=ver_arch_lote, categoria=cat_lote_sel)
+        if df_lote_opts is None or df_lote_opts.empty:
+            st.info("No hay recetas disponibles en esa línea.")
+            return
+
+        lote_nombres = []
+        lote_labels = {}
+        gv_por_nombre = {}
+        for _, row_l in df_lote_opts.iterrows():
+            nom_l = str(row_l["Nombre"])
+            if nom_l in lote_labels:
+                continue
+            lote_nombres.append(nom_l)
+            ico_l = clasificar_categoria_receta(nom_l).split(" ")[0]
+            suf_l = " [Archivada]" if es_receta_archivada(row_l.get("Archivada", "")) else ""
+            lote_labels[nom_l] = f"{ico_l} {nom_l}{suf_l}"
+            gv_raw = pd.to_numeric(row_l.get("Gramaje_Venta", 0), errors="coerce")
+            gv_por_nombre[nom_l] = float(gv_raw) if pd.notnull(gv_raw) and gv_raw > 0 else 0.0
+
+        with col_l_prod:
+            prod_lote_sel = st.selectbox(
+                f"Producto ({len(lote_nombres)})",
+                options=lote_nombres,
+                format_func=lambda n: lote_labels.get(n, n),
+                key="lote_prod_sel",
+            )
+
+        # Presets rápidos (250g, 500g, 1kg, 2kg, 5kg) + gramos manuales + botón Agregar
+        presets_lote = [("250 g", 250.0), ("500 g", 500.0), ("1 kg", 1000.0), ("2 kg", 2000.0), ("5 kg", 5000.0)]
+        cols_lp = st.columns([0.9, 0.9, 0.9, 0.9, 0.9, 1.35, 1.5])
+        for idx_lp, (lbl_lp, val_lp) in enumerate(presets_lote):
+            t_btn = "primary" if abs(st.session_state["lote_inp_gramos"] - val_lp) < 0.1 else "secondary"
+            if cols_lp[idx_lp].button(lbl_lp, key=f"lote_pre_{int(val_lp)}", type=t_btn, use_container_width=True):
+                st.session_state["lote_inp_gramos"] = val_lp
+                st.rerun()
+
+        with cols_lp[5]:
+            cant_lote_g = st.number_input(
+                "Gramos (g)",
+                min_value=50.0,
+                step=50.0,
+                key="lote_inp_gramos",
+                label_visibility="collapsed",
+            )
+
+        with cols_lp[6]:
+            if st.button("➕ Agregar al Lote", key="lote_btn_add", type="primary", use_container_width=True):
+                actual_g = float(st.session_state["lote_carrito_gramos"].get(prod_lote_sel, 0.0))
+                nuevo_total_g = actual_g + float(cant_lote_g)
+                st.session_state["lote_carrito_gramos"][prod_lote_sel] = nuevo_total_g
+                st.session_state[f"lote_cart_qty_{prod_lote_sel}"] = nuevo_total_g
+                st.session_state["ver_requerimientos"] = False
+                st.rerun()
+
+        gv_sel = gv_por_nombre.get(prod_lote_sel, 0.0)
+        rinde_txt = f" · ~{round(cant_lote_g / gv_sel)} frascos × {gv_sel:.0f} g" if gv_sel > 0 else ""
+        st.caption(f"A agregar: **{prod_lote_sel}** — `{cant_lote_g:,.0f} g` (`{cant_lote_g / 1000.0:.2f} kg`){rinde_txt}")
+
+        # Carrito compacto (Producto y Cantidad pegados sin mar vacío)
+        carrito_actual = st.session_state["lote_carrito_gramos"]
+        if carrito_actual:
+            st.markdown("#### 🧺 Carrito de Producción Actual")
+            col_cart_izq, _ = st.columns([2.3, 1.0])
+            with col_cart_izq:
+                for nom_c in list(carrito_actual.keys()):
+                    gr_c = float(carrito_actual[nom_c])
+                    qty_key = f"lote_cart_qty_{nom_c}"
+                    if qty_key not in st.session_state:
+                        st.session_state[qty_key] = gr_c
+                    c_nom, c_qty, c_info, c_del = st.columns([2.4, 1.15, 1.1, 0.45])
+                    ico_c = clasificar_categoria_receta(nom_c).split(" ")[0]
+                    c_nom.markdown(f"<div style='padding-top:7px'><strong>{ico_c} {nom_c}</strong></div>", unsafe_allow_html=True)
+                    nuevo_gr = c_qty.number_input(
+                        "g",
+                        min_value=50.0,
+                        step=50.0,
+                        key=qty_key,
+                        label_visibility="collapsed",
+                    )
+                    st.session_state["lote_carrito_gramos"][nom_c] = float(nuevo_gr)
+                    gv_c = gv_por_nombre.get(nom_c, 0.0)
+                    if gv_c <= 0:
+                        m_gv = df_r[df_r["Nombre"] == nom_c]
+                        if not m_gv.empty:
+                            gv_c = float(pd.to_numeric(m_gv.iloc[0].get("Gramaje_Venta", 0), errors="coerce") or 0)
+                    rinde_c = f" (~{round(nuevo_gr / gv_c)}×{gv_c:.0f}g)" if gv_c > 0 else ""
+                    c_info.markdown(f"<div style='padding-top:7px;font-size:0.88rem;color:#555'>{nuevo_gr / 1000.0:.2f} kg{rinde_c}</div>", unsafe_allow_html=True)
+                    if c_del.button("🗑️", key=f"lote_cart_del_{nom_c}"):
+                        st.session_state["lote_carrito_gramos"].pop(nom_c, None)
+                        st.session_state.pop(qty_key, None)
+                        st.session_state["ver_requerimientos"] = False
+                        st.rerun()
+
+                col_act1, col_act2 = st.columns([2, 1])
+                with col_act1:
+                    if st.button("Calcular Requerimientos Consolidados", key="btn_calcular_req", type="primary", use_container_width=True):
+                        st.session_state["ver_requerimientos"] = True
+                        st.session_state["fraccionamiento_manual"] = {}
+                        for k_s in list(st.session_state.keys()):
+                            if str(k_s).startswith("inp_gramaje_"):
+                                st.session_state.pop(k_s, None)
+                with col_act2:
+                    if st.button("🧹 Vaciar Lote", key="btn_vaciar_lote", use_container_width=True):
+                        st.session_state["lote_carrito_gramos"] = {}
+                        for k_s in list(st.session_state.keys()):
+                            if str(k_s).startswith("lote_cart_qty_"):
+                                st.session_state.pop(k_s, None)
+                        st.session_state["ver_requerimientos"] = False
+                        st.rerun()
+        else:
+            st.info("Todavía no agregaste productos al lote. Elegí una línea arriba, tocá **250 g / 500 g / 1 kg** y apretá **➕ Agregar al Lote**.")
+
         if st.session_state.get('ver_requerimientos', False):
-            # Obtener datos del carrito
-            recetas_a_producir = edited_carrito[edited_carrito['Producir (kg)'] > 0]
+            # Obtener datos del carrito desde gramos -> kg
+            items_lote = [
+                {"Nombre": nom_k, "Producir (kg)": gr_v / 1000.0}
+                for nom_k, gr_v in st.session_state.get("lote_carrito_gramos", {}).items()
+                if gr_v > 0
+            ]
+            recetas_a_producir = pd.DataFrame(items_lote)
             
             if recetas_a_producir.empty:
                 st.warning("Debe ingresar una cantidad a producir (kg) en al menos una receta.")
@@ -210,11 +345,13 @@ def _render_armar_lote():
                             requerimientos_consolidados[ingrediente]['Costo Estimado Total (CPP)'] += costo_item
                     
                     
-                    # Inicializar fraccionamiento con default si es primera vez
+                    # Inicializar fraccionamiento con Gramaje_Venta real del producto (100g / 50g / 40g)
                     if nombre_receta not in st.session_state['fraccionamiento_manual']:
+                        gv_def_raw = pd.to_numeric(r_data.get("Gramaje_Venta", 0), errors="coerce")
+                        gv_def = float(gv_def_raw) if pd.notnull(gv_def_raw) and gv_def_raw > 0 else 100.0
                         st.session_state['fraccionamiento_manual'][nombre_receta] = {
-                            'Cantidad': 0,  # Se calculará automáticamente en la UI
-                            'Gramaje': 100.0  # Default: 100g por envase
+                            'Cantidad': 0,
+                            'Gramaje': gv_def,
                         }
 
 
@@ -257,7 +394,7 @@ def _render_armar_lote():
                         data_frac = st.session_state['fraccionamiento_manual'].get(producto, {'Cantidad': 0, 'Gramaje': 0})
                         gramaje_default = data_frac['Gramaje'] if data_frac['Gramaje'] > 0 else 100.0
                         
-                        st.markdown(f"**{producto}** — {kilos_producidos} kg a producir")
+                        st.markdown(f"**{producto}** — {total_gramos:,.0f} g ({kilos_producidos:g} kg) a producir")
                         col_g, col_calc, col_info = st.columns([1, 1, 2])
                         
                         # INPUT: Usuario elige el gramaje por envase
@@ -379,6 +516,7 @@ def _render_armar_lote():
                         st.balloons()
                         st.success("✅ Producción registrada y stock actualizado.")
                         st.session_state['ver_requerimientos'] = False
+                        st.session_state['lote_carrito_gramos'] = {}
                         if 'fraccionamiento_manual' in st.session_state: del st.session_state['fraccionamiento_manual']
                         st.rerun()
 

@@ -260,6 +260,62 @@ def normalizar_nombre_clave(texto):
     return " ".join(s.split())
 
 
+RECETA_CATEGORIAS_ORDEN = [
+    "🧂 Sales",
+    "🌿 Blends",
+    "🌶️ Pimientas",
+    "🍵 Tés",
+    "🍹 Mocktails",
+]
+RECETA_CAT_ORDER_MAP = {cat: idx for idx, cat in enumerate(RECETA_CATEGORIAS_ORDEN, start=1)}
+
+
+def es_receta_archivada(valor_archivada):
+    """Indica si el campo Archivada de RojoMalbec DB marca la receta como inactiva."""
+    return str(valor_archivada).strip().lower() in {"true", "1", "si", "sí", "verdadero"}
+
+
+def clasificar_categoria_receta(nombre_producto):
+    """Clasifica una receta en Sales, Blends, Pimientas, Tés o Mocktails por palabra exacta."""
+    import re
+    norm = normalizar_nombre_clave(nombre_producto)
+    norm_palabras = re.sub(r"[:\-_/.,()]+", " ", norm)
+    tokens = norm_palabras.split()
+    if not tokens:
+        return "🌿 Blends"
+    if "sal" in tokens or any(k in norm_palabras for k in ("poulet", "svaneti", "esvanetian")):
+        return "🧂 Sales"
+    if "mocktail" in tokens or "mocktails" in tokens:
+        return "🍹 Mocktails"
+    if "pimienta" in tokens or "pimientas" in tokens:
+        return "🌶️ Pimientas"
+    if "te" in tokens or any(k in norm_palabras for k in ("rooibos", "karak", "pu erh", "zoco", "cacao y zest", "chai")):
+        return "🍵 Tés"
+    return "🌿 Blends"
+
+
+def filtrar_y_ordenar_recetas(df_r, incluir_archivadas=False, categoria=None):
+    """Filtra por archivo/categoría y ordena por línea comercial y nombre alfabético."""
+    if df_r is None or df_r.empty:
+        return df_r
+    df = df_r.copy()
+    if "Archivada" in df.columns and not incluir_archivadas:
+        df = df[~df["Archivada"].apply(es_receta_archivada)]
+    if df.empty:
+        return df
+    df["_cat_orden_tmp"] = df["Nombre"].apply(clasificar_categoria_receta)
+    if categoria and categoria not in ("Todas", "all"):
+        df = df[df["_cat_orden_tmp"] == categoria]
+    if df.empty:
+        return df.drop(columns=["_cat_orden_tmp"])
+    df["_cat_idx_tmp"] = df["_cat_orden_tmp"].map(lambda c: RECETA_CAT_ORDER_MAP.get(c, 99))
+    df["_nom_sort_tmp"] = df["Nombre"].apply(normalizar_nombre_clave)
+    df = df.sort_values(["_cat_idx_tmp", "_nom_sort_tmp"], ascending=[True, True]).drop(
+        columns=["_cat_orden_tmp", "_cat_idx_tmp", "_nom_sort_tmp"]
+    )
+    return df.reset_index(drop=True)
+
+
 def _to_float_safe(val, default=0.0):
     if val is None or pd.isna(val):
         return default
