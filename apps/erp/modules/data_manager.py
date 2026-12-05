@@ -119,7 +119,9 @@ def parse_raw_values_to_df(raw_data, key):
         return pd.DataFrame(columns=cols_schema.keys())
         
     headers = [str(h).strip() for h in raw_data[0]]
-    df = pd.DataFrame(raw_data[1:], columns=headers)
+    n_cols = len(headers)
+    norm_rows = [(list(r) + [""] * (n_cols - len(r)))[:n_cols] for r in raw_data[1:]]
+    df = pd.DataFrame(norm_rows, columns=headers)
     
     df_final = pd.DataFrame()
     for col, dtype in cols_schema.items():

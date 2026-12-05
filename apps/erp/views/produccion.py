@@ -273,7 +273,7 @@ def _render_armar_lote():
                         if not m_gv.empty:
                             gv_c = float(pd.to_numeric(m_gv.iloc[0].get("Gramaje_Venta", 0), errors="coerce") or 0)
                     rinde_c = f" (~{round(nuevo_gr / gv_c)}×{gv_c:.0f}g)" if gv_c > 0 else ""
-                    c_info.markdown(f"<div style='padding-top:7px;font-size:0.88rem;color:#555'>{nuevo_gr / 1000.0:.2f} kg{rinde_c}</div>", unsafe_allow_html=True)
+                    c_info.markdown(f"<div style='padding-top:7px;font-size:0.88rem;color:#a1a1aa'>{nuevo_gr / 1000.0:.2f} kg{rinde_c}</div>", unsafe_allow_html=True)
                     if c_del.button("🗑️", key=f"lote_cart_del_{nom_c}"):
                         st.session_state["lote_carrito_gramos"].pop(nom_c, None)
                         st.session_state.pop(qty_key, None)
