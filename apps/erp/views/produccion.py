@@ -3,6 +3,7 @@
 import os
 import re
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import uuid
 from datetime import datetime
@@ -18,6 +19,7 @@ from modules.vademecum import (
     generar_vademecum_html,
     get_vademecum_docs_dir,
     guardar_docx_vademecum,
+    renderizar_ficha_vademecum_html,
     vincular_receta_erp,
 )
 
@@ -388,19 +390,6 @@ def _obtener_fichas_vademecum_cached(forzar_recarga=False):
     return st.session_state["vad_fichas_cache"]
 
 
-def _formatear_estado_stock_mp(row):
-    """Devuelve etiqueta legible de disponibilidad de Materia Prima para la tabla."""
-    est = row.get("estado", "sin_vincular")
-    unit = row.get("unit", "g")
-    if est == "ok":
-        return f"✅ OK ({row['stock_disp']:,.0f} {unit})"
-    if est == "justo":
-        return f"⚠️ Justo ({row['stock_disp']:,.0f} {unit})"
-    if est == "faltante":
-        return f"❌ Falta {row['faltante']:,.0f} {unit} (hay {row['stock_disp']:,.0f})"
-    return "ℹ️ Sin cruce directo MP"
-
-
 def _render_vademecum_subtab():
     """Subsolapa del Vademécum Privado: buscador, escalador, cruce de stock, POE y Hoja A4."""
     st.subheader("📖 Vademécum Privado & Hoja de Cocina (POE)")
@@ -518,48 +507,20 @@ def _render_vademecum_subtab():
     ficha = next(f for f in filtradas if f["id"] == ficha_id_sel)
     meta = fichas_meta[ficha["id"]]
 
-    # Tarjeta de encabezado técnico
-    st.markdown("---")
-    cat_info = CATEGORY_META.get(ficha["category"], {"label": "Blends", "emoji": "🧪"})
-    col_h1, col_h2, col_h3 = st.columns([3, 1, 1])
-    with col_h1:
-        st.markdown(f"### {cat_info['emoji']} {ficha['name']}")
-        if ficha.get("tagline"):
-            st.caption(ficha["tagline"])
-        if ficha.get("botanicals"):
-            st.caption(f"🌿 {ficha['botanicals']}")
-    with col_h2:
-        if meta["estado_key"] == "activa":
-            st.success(f"✅ {meta['estado_label']}")
-        elif meta["estado_key"] == "solo_ficha":
-            st.warning(f"📝 {meta['estado_label']}")
-        else:
-            st.error(f"🗄️ {meta['estado_label']}")
-        if meta.get("codigo"):
-            st.caption(f"Código ERP: `{meta['codigo']}`")
-    with col_h3:
-        st.metric("Base Ficha", f"{ficha.get('batch_size', 1000.0):,.0f} g")
-        if ficha.get("mod_date"):
-            st.caption(f"Act.: {ficha['mod_date']}")
-
-    if ficha.get("allergens"):
-        st.warning(f"⚠️ **Alérgenos / Declaración:** {ficha['allergens']}")
-
-    # Escalador de tamaño de lote
+    # Escalador de tamaño de lote + descargas directas
     key_target = f"vad_target_g_{ficha['id']}"
     if key_target not in st.session_state:
         st.session_state[key_target] = float(ficha.get("batch_size") or 1000.0)
 
-    st.markdown("#### ⚖️ Escalador de Lote y Cruce de Stock (MP)")
     presets = [("100 g", 100.0), ("250 g", 250.0), ("500 g", 500.0), ("1 kg", 1000.0), ("2 kg", 2000.0), ("5 kg", 5000.0)]
-    cols_p = st.columns(len(presets) + 1)
+    cols_p = st.columns([1, 1, 1, 1, 1, 1, 1.35, 1.45])
     for idx_p, (lbl_p, val_p) in enumerate(presets):
         tipo_btn = "primary" if abs(st.session_state[key_target] - val_p) < 0.1 else "secondary"
         if cols_p[idx_p].button(lbl_p, key=f"vad_pre_{ficha['id']}_{int(val_p)}", type=tipo_btn, use_container_width=True):
             st.session_state[key_target] = val_p
             st.rerun()
 
-    with cols_p[-1]:
+    with cols_p[-2]:
         target_g = st.number_input(
             "Gramos lote (g)",
             min_value=10.0,
@@ -568,109 +529,24 @@ def _render_vademecum_subtab():
             label_visibility="collapsed",
         )
 
-    gramaje_v = meta.get("gramaje_venta", 0.0) or 0.0
-    env_txt = f" · Rinde aprox. **{round(target_g / gramaje_v)} frascos** de **{gramaje_v:.0f} g**" if gramaje_v > 0 else ""
-    st.markdown(f"**Lote seleccionado:** `{target_g:,.0f} g` (`{target_g / 1000.0:.2f} kg`){env_txt}")
-
-    # Calcular cruce contra Stock MP actual
     filas_cruce = cruzar_formula_con_stock(ficha.get("formula", []), ficha.get("batch_size", 1000.0), target_g, df_stock)
-    ings_solo = [r for r in filas_cruce if r.get("type") == "ingredient"]
-    faltantes = [r for r in ings_solo if r.get("estado") == "faltante"]
-    justos = [r for r in ings_solo if r.get("estado") == "justo"]
 
-    if ings_solo:
-        if faltantes:
-            st.error(f"❌ Faltante en Stock MP para este lote ({len(faltantes)} ingrediente/s): " + ", ".join(r["name"] for r in faltantes))
-        elif justos:
-            st.warning(f"⚠️ Stock justo en {len(justos)} ingrediente/s. Conviene revisar antes de empezar.")
-        elif any(r.get("estado") == "ok" for r in ings_solo):
-            st.success("✅ Materia prima disponible verificada en RojoMalbec DB para los ingredientes vinculados.")
+    with cols_p[-1]:
+        try:
+            pdf_bytes = generar_hoja_cocina_pdf(ficha, target_g, filas_cruce, meta_erp=meta)
+            nom_pdf = re.sub(r"[^A-Za-z0-9_-]", "_", ficha["id"])
+            st.download_button(
+                label="📄 Hoja A4",
+                data=pdf_bytes,
+                file_name=f"Hoja_Cocina_{nom_pdf}_{int(target_g)}g.pdf",
+                mime="application/pdf",
+                type="primary",
+                use_container_width=True,
+                key=f"vad_btn_pdf_{ficha['id']}",
+            )
+        except Exception as err_pdf:
+            st.error(f"Error PDF: {err_pdf}")
 
-        tabla_ui = []
-        for r in filas_cruce:
-            if r.get("type") == "divider":
-                tabla_ui.append({
-                    "Ingrediente (Ficha Técnica)": f"── {r['name']} ──",
-                    "Función": "",
-                    "%": None,
-                    "Peso Lote": "",
-                    "Materia Prima ERP": "",
-                    "Stock Disponible": "",
-                })
-                continue
-            peso = float(r.get("qty", 0.0))
-            unit = r.get("unit", "g")
-            peso_str = f"{peso:,.1f} {unit}" if peso < 10 else (f"{peso:,.0f} {unit}" if abs(peso - round(peso)) < 0.05 else f"{peso:,.1f} {unit}")
-            tabla_ui.append({
-                "Ingrediente (Ficha Técnica)": r["name"],
-                "Función": r.get("func") or "-",
-                "%": round(float(r.get("pct", 0.0)), 2),
-                "Peso Lote": peso_str,
-                "Materia Prima ERP": r.get("mp_erp") or "-",
-                "Stock Disponible": _formatear_estado_stock_mp(r),
-            })
-
-        st.dataframe(pd.DataFrame(tabla_ui), use_container_width=True, hide_index=True)
-
-        # Checklist de mesada para tablet/celular + descargas PDF
-        col_btn1, col_btn2 = st.columns([2, 2])
-        with col_btn1:
-            try:
-                pdf_bytes = generar_hoja_cocina_pdf(ficha, target_g, filas_cruce, meta_erp=meta)
-                nom_pdf = re.sub(r"[^A-Za-z0-9_-]", "_", ficha["id"])
-                st.download_button(
-                    label=f"📄 Descargar Hoja de Cocina A4 ({target_g:,.0f} g)",
-                    data=pdf_bytes,
-                    file_name=f"Hoja_Cocina_{nom_pdf}_{int(target_g)}g.pdf",
-                    mime="application/pdf",
-                    type="primary",
-                    use_container_width=True,
-                    key=f"vad_btn_pdf_{ficha['id']}",
-                )
-            except Exception as err_pdf:
-                st.error(f"Error generando PDF: {err_pdf}")
-
-        with col_btn2:
-            if st.button("🧹 Limpiar tildes de esta ficha", key=f"vad_reset_chk_{ficha['id']}", use_container_width=True):
-                for idx_r in range(len(filas_cruce)):
-                    st.session_state.pop(f"vad_chk_{ficha['id']}_{idx_r}", None)
-                for idx_s in range(len(ficha.get("sections", []))):
-                    for idx_c in range(80):
-                        st.session_state.pop(f"vad_step_{ficha['id']}_{idx_s}_{idx_c}", None)
-                st.rerun()
-
-        with st.expander("☑️ Checklist interactivo de pesaje en pantalla", expanded=False):
-            for idx_r, r in enumerate(filas_cruce):
-                if r.get("type") == "divider":
-                    st.markdown(f"**{r['name']}**")
-                    continue
-                peso = float(r.get("qty", 0.0))
-                unit = r.get("unit", "g")
-                st.checkbox(
-                    f"**{r['name']}** — `{peso:,.1f} {unit}` ({r.get('pct', 0.0):.1f}%)",
-                    key=f"vad_chk_{ficha['id']}_{idx_r}",
-                )
-
-    # Secciones POE y Notas Técnicas
-    secciones = ficha.get("sections", [])
-    if secciones:
-        st.markdown("#### 📋 Procedimiento Operativo (POE) y Especificaciones")
-        for idx_s, sec in enumerate(secciones):
-            titulo_s = sec.get("title", f"Sección {idx_s + 1}")
-            expandir_por_defecto = any(k in titulo_s.upper() for k in ["MÉTODO", "METODO", "ELABORACIÓN", "ELABORACION", "PROCESO", "PROCEDIMIENTO", "PASO"])
-            with st.expander(titulo_s, expanded=expandir_por_defecto):
-                for idx_c, item in enumerate(sec.get("content", [])):
-                    if item.get("type") == "p":
-                        txt = item.get("text", "")
-                        if re.match(r"^(PASO|\d+[.)])", txt.strip().upper()):
-                            st.checkbox(txt, key=f"vad_step_{ficha['id']}_{idx_s}_{idx_c}")
-                        else:
-                            st.markdown(txt)
-                    elif item.get("type") == "table":
-                        tbl = item.get("data") or []
-                        if tbl:
-                            if len(tbl) > 1 and len(set(len(r) for r in tbl)) == 1:
-                                df_sec = pd.DataFrame(tbl[1:], columns=tbl[0])
-                                st.dataframe(df_sec, use_container_width=True, hide_index=True)
-                            else:
-                                st.table(tbl)
+    # Vista interactiva completa con estética Rojo Malbec Lab (✓ | Producto | Cantidad | % | Stock MP)
+    html_ficha, est_height = renderizar_ficha_vademecum_html(ficha, target_g, filas_cruce, meta_erp=meta)
+    components.html(html_ficha, height=est_height, scrolling=True)

@@ -4,6 +4,7 @@ Módulo de gestión y renderizado del Vademécum Privado y Hojas de Cocina (POE)
 Lee fichas técnicas (.docx) desde almacenamiento privado (sin exponer recetas en Git),
 las vincula con RojoMalbec DB y genera vistas interactivas, PDF A4 de planta y HTML offline.
 """
+import html
 import io
 import json
 import os
@@ -864,10 +865,10 @@ def generar_hoja_cocina_pdf(recipe, target_g, filas_cruce, meta_erp=None):
     pdf.set_draw_color(180, 180, 180)
     pdf.set_font("Helvetica", "B", 8.5)
     pdf.cell(10, 6.5, "OK", 1, 0, "C", True)
-    pdf.cell(92, 6.5, _clean_pdf_text(" Ingrediente"), 1, 0, "L", True)
-    pdf.cell(44, 6.5, _clean_pdf_text(" Función / Notas"), 1, 0, "L", True)
-    pdf.cell(16, 6.5, "%", 1, 0, "R", True)
-    pdf.cell(28, 6.5, _clean_pdf_text("Peso Lote "), 1, 1, "R", True)
+    pdf.cell(88, 6.5, _clean_pdf_text(" Producto / Ingrediente"), 1, 0, "L", True)
+    pdf.cell(26, 6.5, _clean_pdf_text("Cantidad "), 1, 0, "R", True)
+    pdf.cell(15, 6.5, "%", 1, 0, "R", True)
+    pdf.cell(51, 6.5, _clean_pdf_text(" Rol / Función"), 1, 1, "L", True)
 
     total_peso = 0.0
     for idx, row in enumerate(filas_cruce):
@@ -887,21 +888,23 @@ def generar_hoja_cocina_pdf(recipe, target_g, filas_cruce, meta_erp=None):
 
         pdf.set_font("Helvetica", "", 8.5)
         pdf.cell(10, 6, "[  ]", 1, 0, "C", zebra)
-        ing_txt = _clean_pdf_text(row.get("name", ""))[:52]
-        func_txt = _clean_pdf_text(row.get("func", "") or "-")[:26]
-        pdf.cell(92, 6, f" {ing_txt}", 1, 0, "L", zebra)
-        pdf.set_text_color(90, 90, 90)
-        pdf.cell(44, 6, f" {func_txt}", 1, 0, "L", zebra)
-        pdf.set_text_color(20, 20, 20)
-        pdf.cell(16, 6, f"{row.get('pct', 0.0):.1f}% ", 1, 0, "R", zebra)
+        ing_txt = _clean_pdf_text(row.get("name", ""))[:50]
+        func_txt = _clean_pdf_text(row.get("func", "") or "-")[:30]
+        pdf.cell(88, 6, f" {ing_txt}", 1, 0, "L", zebra)
         pdf.set_font("Helvetica", "B", 9)
         peso_str = f"{peso:,.1f} {unit} " if peso < 10 else f"{peso:,.0f} {unit} " if abs(peso - round(peso)) < 0.05 else f"{peso:,.1f} {unit} "
-        pdf.cell(28, 6, _clean_pdf_text(peso_str), 1, 1, "R", zebra)
+        pdf.cell(26, 6, _clean_pdf_text(peso_str), 1, 0, "R", zebra)
+        pdf.set_font("Helvetica", "", 8.5)
+        pdf.cell(15, 6, f"{row.get('pct', 0.0):.1f}% ", 1, 0, "R", zebra)
+        pdf.set_text_color(90, 90, 90)
+        pdf.cell(51, 6, f" {func_txt}", 1, 1, "L", zebra)
+        pdf.set_text_color(20, 20, 20)
 
     pdf.set_fill_color(238, 238, 240)
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(162, 6.5, _clean_pdf_text("TOTAL FÓRMULA VERIFICADA EN BALANZA "), 1, 0, "R", True)
-    pdf.cell(28, 6.5, _clean_pdf_text(f"{total_peso:,.1f} g "), 1, 1, "R", True)
+    pdf.cell(98, 6.5, _clean_pdf_text("TOTAL FÓRMULA VERIFICADA EN BALANZA "), 1, 0, "R", True)
+    pdf.cell(26, 6.5, _clean_pdf_text(f"{total_peso:,.1f} g "), 1, 0, "R", True)
+    pdf.cell(66, 6.5, _clean_pdf_text(" 100.0%"), 1, 1, "L", True)
     pdf.ln(4)
 
     # 2. Secciones técnicas y POE
@@ -961,6 +964,491 @@ def generar_hoja_cocina_pdf(recipe, target_g, filas_cruce, meta_erp=None):
     return bytes(pdf.output())
 
 
+def renderizar_ficha_vademecum_html(recipe, target_g, filas_cruce, meta_erp=None):
+    """Genera la vista HTML interactiva estilo Rojo Malbec Lab para incrustar en el ERP."""
+    meta = meta_erp or {}
+    cat_info = CATEGORY_META.get(recipe.get("category", "blends"), {"label": "Blends", "emoji": "🌿"})
+    rec_id = html.escape(str(recipe.get("id", "receta")))
+    rec_name = html.escape(str(recipe.get("name", "")))
+    tagline = html.escape(str(recipe.get("tagline", "") or ""))
+    botanicals = html.escape(str(recipe.get("botanicals", "") or ""))
+    allergens = html.escape(str(recipe.get("allergens", "") or ""))
+    mod_date = html.escape(str(recipe.get("mod_date", "") or ""))
+
+    estado_key = meta.get("estado_key", recipe.get("erp_status", "activa"))
+    estado_lbl = html.escape(str(meta.get("estado_label", "Activa ERP")))
+    cod_erp = html.escape(str(meta.get("codigo", "") or ""))
+    gramaje_v = float(meta.get("gramaje_venta", 0.0) or 0.0)
+    target_val = float(target_g or 1000.0)
+    lote_kg = target_val / 1000.0
+    env_est = f" · ~{round(target_val / gramaje_v)} frascos x {gramaje_v:.0f} g" if gramaje_v > 0 else ""
+
+    if estado_key == "activa":
+        badge_cls, badge_ico = "badge-ok", "✓"
+    elif estado_key == "solo_ficha":
+        badge_cls, badge_ico = "badge-warn", "★"
+    else:
+        badge_cls, badge_ico = "badge-err", "✕"
+
+    ings_solo = [r for r in filas_cruce if r.get("type") == "ingredient"]
+    faltantes = [r for r in ings_solo if r.get("estado") == "faltante"]
+    justos = [r for r in ings_solo if r.get("estado") == "justo"]
+
+    stock_banner_html = ""
+    if faltantes:
+        nombres_falt = html.escape(", ".join(f"{r['name']} (-{r['faltante']:,.0f} {r.get('unit','g')})" for r in faltantes))
+        stock_banner_html = f'<div class="banner banner-err"><strong>✕ Faltante en Stock MP ({len(faltantes)}):</strong> {nombres_falt}</div>'
+    elif justos:
+        nombres_just = html.escape(", ".join(r["name"] for r in justos))
+        stock_banner_html = f'<div class="banner banner-warn"><strong>⚠ Stock justo en MP:</strong> {nombres_just}</div>'
+    elif any(r.get("estado") == "ok" for r in ings_solo):
+        stock_banner_html = '<div class="banner banner-info"><strong>📦 Stock MP:</strong> Disponible en RojoMalbec DB para los ingredientes vinculados.</div>'
+
+    allergens_html = (
+        f'<div class="banner banner-warn"><strong>⚠ Alérgenos / Declaración:</strong> {allergens}</div>'
+        if allergens else ""
+    )
+
+    # Construcción de filas de fórmula: ✓ | Producto | Cantidad | % | Stock MP | (Función al final, oculta por defecto)
+    rows_html_parts = []
+    total_peso = 0.0
+    for idx, r in enumerate(filas_cruce):
+        if r.get("type") == "divider":
+            div_name = html.escape(str(r.get("name", "")).upper())
+            rows_html_parts.append(
+                f'<tr class="div-row"><td colspan="6">{div_name}</td></tr>'
+            )
+            continue
+
+        peso = float(r.get("qty", 0.0) or 0.0)
+        total_peso += peso
+        unit = html.escape(str(r.get("unit", "g")))
+        pct = float(r.get("pct", 0.0) or 0.0)
+        nom_ing = html.escape(str(r.get("name", "")))
+        func_txt = html.escape(str(r.get("func") or "—"))
+        mp_erp = html.escape(str(r.get("mp_erp") or ""))
+
+        if peso < 10:
+            peso_str = f"{peso:,.1f} {unit}"
+        elif abs(peso - round(peso)) < 0.05:
+            peso_str = f"{peso:,.0f} {unit}"
+        else:
+            peso_str = f"{peso:,.1f} {unit}"
+
+        est = r.get("estado", "sin_vincular")
+        if est == "ok":
+            st_html = f'<span class="st st-ok" title="MP: {mp_erp}">Hay {r["stock_disp"]:,.0f} {unit}</span>'
+        elif est == "justo":
+            st_html = f'<span class="st st-warn" title="MP: {mp_erp}">Justo ({r["stock_disp"]:,.0f} {unit})</span>'
+        elif est == "faltante":
+            st_html = f'<span class="st st-err" title="MP: {mp_erp}">Falta {r["faltante"]:,.0f} {unit}</span>'
+        else:
+            st_html = '<span class="st st-mute">—</span>'
+
+        chk_key = f"erp_vad_{rec_id}_{idx}"
+        rows_html_parts.append(
+            f'<tr class="ing-row" data-key="{chk_key}" onclick="toggleRow(this, event)">'
+            f'<td class="c-chk"><input type="checkbox" id="{chk_key}"></td>'
+            f'<td class="c-name">{nom_ing}</td>'
+            f'<td class="c-qty">{peso_str}</td>'
+            f'<td class="c-pct">{pct:.2f}%</td>'
+            f'<td class="c-st">{st_html}</td>'
+            f'<td class="c-func col-func">{func_txt}</td>'
+            f'</tr>'
+        )
+
+    rows_html = "\n".join(rows_html_parts)
+    total_str = f"{total_peso:,.0f} g" if abs(total_peso - round(total_peso)) < 0.05 else f"{total_peso:,.1f} g"
+
+    # Secciones POE y Notas Técnicas
+    sec_parts = []
+    for s_idx, sec in enumerate(recipe.get("sections", [])):
+        sec_title = html.escape(str(sec.get("title", f"Sección {s_idx + 1}")))
+        is_proc = any(k in sec_title.upper() for k in ["MÉTODO", "METODO", "ELABORACIÓN", "ELABORACION", "PROCESO", "PROCEDIMIENTO", "PASO"])
+        open_attr = " open" if is_proc else ""
+        body_parts = []
+        for c_idx, item in enumerate(sec.get("content", [])):
+            if item.get("type") == "p":
+                txt_raw = str(item.get("text", ""))
+                txt_esc = html.escape(txt_raw)
+                if re.match(r"^(PASO|\d+[.)])", txt_raw.strip().upper()):
+                    sk = f"erp_vad_step_{rec_id}_{s_idx}_{c_idx}"
+                    body_parts.append(
+                        f'<label class="step-row" data-key="{sk}">'
+                        f'<input type="checkbox" onchange="toggleStep(this, \'{sk}\')">'
+                        f'<span>{txt_esc}</span></label>'
+                    )
+                else:
+                    body_parts.append(f'<p class="sec-p">{txt_esc}</p>')
+            elif item.get("type") == "table":
+                tbl = item.get("data") or []
+                if tbl:
+                    t_rows = []
+                    for r_i, tr in enumerate(tbl):
+                        tag = "th" if r_i == 0 else "td"
+                        cells = "".join(f"<{tag}>{html.escape(str(td))}</{tag}>" for td in tr)
+                        t_rows.append(f"<tr>{cells}</tr>")
+                    body_parts.append(f'<table class="sec-tbl">{"".join(t_rows)}</table>')
+
+        if body_parts:
+            sec_parts.append(
+                f'<details class="poe-box"{open_attr}>'
+                f'<summary>{sec_title}</summary>'
+                f'<div class="poe-body">{"".join(body_parts)}</div>'
+                f'</details>'
+            )
+
+    secs_html = (
+        '<div class="poe-wrap"><div class="poe-heading">📋 PROCEDIMIENTO OPERATIVO (POE) Y ESPECIFICACIONES</div>'
+        + "".join(sec_parts) + "</div>"
+        if sec_parts else ""
+    )
+
+    tagline_html = f'<div class="tagline">{tagline}</div>' if tagline else ""
+    botan_html = f'<div class="botan">🌿 {botanicals}</div>' if botanicals else ""
+    cod_pill = f'<span class="pill pill-code">Cód: {cod_erp}</span>' if cod_erp else ""
+    mod_pill = f'<span class="pill pill-mute">Act: {mod_date}</span>' if mod_date else ""
+
+    html_doc = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<style>
+  :root {{
+    --bg: #141416;
+    --card: #1c1c1e;
+    --card2: #222226;
+    --border: #2e2e34;
+    --red: #9e1b32;
+    --red-soft: rgba(158, 27, 50, 0.20);
+    --gold: #d4af37;
+    --txt: #f3f3f5;
+    --muted: #a1a1aa;
+    --ok-bg: rgba(34, 197, 94, 0.14);
+    --ok-txt: #4ade80;
+    --chk-row: #0d281a;
+    --chk-txt: #6ee7b7;
+  }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }}
+  body {{ background: transparent; color: var(--txt); padding: 2px 0 8px 0; }}
+  .lab-shell {{
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+  }}
+  .top-hdr {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }}
+  .cat-kicker {{ font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold); font-weight: 700; margin-bottom: 4px; }}
+  .top-hdr h2 {{ font-size: 1.42rem; font-weight: 700; color: #ffffff; line-height: 1.25; }}
+  .tagline {{ color: #d4d4d8; font-size: 0.9rem; margin-top: 4px; }}
+  .botan {{ color: var(--muted); font-size: 0.82rem; margin-top: 4px; }}
+  .pills {{ display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }}
+  .pill {{ font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; font-weight: 600; border: 1px solid var(--border); background: var(--card); }}
+  .pill-lote {{ background: var(--red-soft); border-color: rgba(158,27,50,0.55); color: #fda4af; }}
+  .pill-code {{ color: var(--gold); border-color: rgba(212,175,55,0.35); }}
+  .pill-mute {{ color: var(--muted); font-weight: 500; }}
+  .badge-ok {{ background: var(--ok-bg); color: var(--ok-txt); border-color: rgba(34,197,94,0.35); }}
+  .badge-warn {{ background: rgba(245,158,11,0.16); color: #fbbf24; border-color: rgba(245,158,11,0.4); }}
+  .badge-err {{ background: rgba(239,68,68,0.16); color: #f87171; border-color: rgba(239,68,68,0.4); }}
+
+  .banner {{ padding: 9px 13px; border-radius: 9px; font-size: 0.86rem; margin-top: 12px; line-height: 1.4; }}
+  .banner-err {{ background: rgba(185,28,28,0.22); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; }}
+  .banner-warn {{ background: rgba(180,83,9,0.20); border: 1px solid rgba(245,158,11,0.45); color: #fde68a; }}
+  .banner-info {{ background: rgba(148,163,184,0.12); border: 1px solid rgba(148,163,184,0.28); color: #e2e8f0; }}
+
+  .tbl-bar {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0 10px 0;
+  }}
+  .tbl-title {{ font-size: 0.84rem; font-weight: 700; letter-spacing: 0.06em; color: var(--gold); }}
+  .tbl-actions {{ display: flex; gap: 8px; flex-wrap: wrap; }}
+  .btn-mini {{
+    background: var(--card2);
+    color: var(--txt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 5px 11px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }}
+  .btn-mini:hover {{ border-color: var(--gold); color: #fff; }}
+  .btn-mini.active {{ background: var(--red-soft); border-color: var(--red); color: #fecdd3; }}
+
+  .tbl-wrap {{ overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }}
+  table.formula {{ width: 100%; border-collapse: collapse; }}
+  table.formula thead th {{
+    background: #18181b;
+    color: #d4af37;
+    font-size: 0.74rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 11px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    white-space: nowrap;
+  }}
+  table.formula thead th.r {{ text-align: right; }}
+  table.formula thead th.c {{ text-align: center; width: 42px; }}
+  table.formula tbody tr.ing-row {{ border-bottom: 1px solid #26262b; cursor: pointer; transition: background 0.12s ease; }}
+  table.formula tbody tr.ing-row:hover {{ background: #242429; }}
+  table.formula tbody td {{ padding: 11px 10px; vertical-align: middle; font-size: 0.94rem; }}
+  td.c-chk {{ text-align: center; width: 42px; }}
+  td.c-chk input {{ width: 18px; height: 18px; accent-color: #22c55e; cursor: pointer; vertical-align: middle; }}
+  td.c-name {{ font-weight: 600; color: #f4f4f5; min-width: 190px; }}
+  td.c-qty {{ text-align: right; font-weight: 700; font-size: 1.03rem; color: #ffffff; white-space: nowrap; }}
+  td.c-st {{ text-align: right; white-space: nowrap; }}
+  td.c-pct {{ text-align: right; color: var(--muted); font-size: 0.86rem; white-space: nowrap; }}
+  td.c-func {{ color: #b4b4bd; font-size: 0.83rem; line-height: 1.35; min-width: 190px; }}
+
+  .col-func {{ display: none; }}
+  table.formula.show-func .col-func {{ display: table-cell; }}
+
+  tr.ing-row.checked {{ background: var(--chk-row) !important; }}
+  tr.ing-row.checked td.c-name,
+  tr.ing-row.checked td.c-qty,
+  tr.ing-row.checked td.c-pct {{ color: var(--chk-txt) !important; text-decoration: line-through; opacity: 0.82; }}
+  tr.ing-row.checked td.c-func {{ opacity: 0.6; }}
+
+  tr.div-row td {{
+    background: #23161b;
+    color: #f3c6ce;
+    border-left: 3px solid var(--red);
+    border-bottom: 1px solid #352027;
+    padding: 8px 12px;
+    font-size: 0.79rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }}
+
+  tfoot td {{
+    background: #18181b;
+    border-top: 2px solid var(--border);
+    padding: 10px 10px;
+    font-weight: 700;
+    color: var(--gold);
+    font-size: 0.92rem;
+  }}
+  tfoot td.r {{ text-align: right; }}
+
+  .st {{ display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; }}
+  .st-ok {{ background: rgba(148,163,184,0.12); color: #cbd5e1; }}
+  .st-warn {{ background: rgba(245,158,11,0.16); color: #fbbf24; }}
+  .st-err {{ background: rgba(239,68,68,0.18); color: #fca5a5; }}
+  .st-mute {{ color: #71717a; }}
+
+  .poe-wrap {{ margin-top: 18px; }}
+  .poe-heading {{ font-size: 0.84rem; font-weight: 700; letter-spacing: 0.06em; color: var(--gold); margin-bottom: 8px; }}
+  details.poe-box {{
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    overflow: hidden;
+  }}
+  details.poe-box summary {{
+    padding: 10px 14px;
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: #f4f4f5;
+    cursor: pointer;
+    list-style: none;
+    background: #202024;
+  }}
+  details.poe-box[open] summary {{ border-bottom: 1px solid var(--border); color: var(--gold); }}
+  .poe-body {{ padding: 12px 14px; }}
+  .sec-p {{ color: #d4d4d8; font-size: 0.88rem; line-height: 1.5; margin-bottom: 7px; }}
+  .step-row {{
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    margin-bottom: 5px;
+    background: #18181b;
+    cursor: pointer;
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }}
+  .step-row input {{ margin-top: 3px; width: 16px; height: 16px; accent-color: #22c55e; flex-shrink: 0; }}
+  .step-row.step-done {{ background: var(--chk-row); color: var(--chk-txt); text-decoration: line-through; opacity: 0.85; }}
+
+  table.sec-tbl {{ width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 0.84rem; }}
+  table.sec-tbl th, table.sec-tbl td {{ border: 1px solid var(--border); padding: 6px 8px; text-align: left; }}
+  table.sec-tbl th {{ background: #26262b; color: var(--gold); }}
+</style>
+</head>
+<body>
+<div class="lab-shell" id="labRoot">
+  <div class="top-hdr">
+    <div>
+      <div class="cat-kicker">{cat_info['emoji']} {html.escape(cat_info['label'])}</div>
+      <h2>{rec_name}</h2>
+      {tagline_html}
+      {botan_html}
+    </div>
+    <div class="pills">
+      <span class="pill pill-lote">Lote: {target_val:,.0f} g ({lote_kg:.2f} kg){env_est}</span>
+      <span class="pill {badge_cls}">{badge_ico} {estado_lbl}</span>
+      {cod_pill}
+      {mod_pill}
+    </div>
+  </div>
+
+  {allergens_html}
+  {stock_banner_html}
+
+  <div class="tbl-bar">
+    <div class="tbl-title">⚖️ FÓRMULA DE PESAJE EN MESADA</div>
+    <div class="tbl-actions">
+      <button type="button" class="btn-mini" id="btnFunc" onclick="toggleFunc()">👁️ Mostrar función técnica</button>
+      <button type="button" class="btn-mini" onclick="clearAllChecks()">🧹 Limpiar tildes</button>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+    <table class="formula" id="formulaTbl">
+      <thead>
+        <tr>
+          <th class="c">✓</th>
+          <th>Producto / Ingrediente</th>
+          <th class="r">Cantidad</th>
+          <th class="r">%</th>
+          <th class="r">Stock MP</th>
+          <th class="col-func">Función Técnica</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows_html}
+      </tbody>
+      <tfoot>
+        <tr>
+          <td></td>
+          <td>TOTAL FÓRMULA VERIFICADA EN BALANZA</td>
+          <td class="r">{total_str}</td>
+          <td class="r">100.0%</td>
+          <td class="r"></td>
+          <td class="col-func"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+
+  {secs_html}
+</div>
+
+<script>
+  const REC_ID = {json.dumps(rec_id)};
+  function syncHeight() {{
+    try {{
+      if (window.frameElement) {{
+        const h = document.getElementById('labRoot').scrollHeight + 18;
+        window.frameElement.style.height = h + 'px';
+      }}
+    }} catch (e) {{}}
+  }}
+
+  function toggleRow(tr, evt) {{
+    const key = tr.getAttribute('data-key');
+    const cb = tr.querySelector('input[type="checkbox"]');
+    if (!cb) return;
+    if (evt && evt.target !== cb) {{
+      cb.checked = !cb.checked;
+    }}
+    tr.classList.toggle('checked', cb.checked);
+    try {{
+      if (cb.checked) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    }} catch (e) {{}}
+  }}
+
+  function toggleStep(cb, key) {{
+    const lbl = cb.closest('.step-row');
+    if (lbl) lbl.classList.toggle('step-done', cb.checked);
+    try {{
+      if (cb.checked) localStorage.setItem(key, '1');
+      else localStorage.removeItem(key);
+    }} catch (e) {{}}
+  }}
+
+  function toggleFunc() {{
+    const tbl = document.getElementById('formulaTbl');
+    const btn = document.getElementById('btnFunc');
+    const show = tbl.classList.toggle('show-func');
+    btn.classList.toggle('active', show);
+    btn.textContent = show ? '🙈 Ocultar función técnica' : '👁️ Mostrar función técnica';
+    try {{ localStorage.setItem('erp_vad_show_func', show ? '1' : '0'); }} catch (e) {{}}
+    syncHeight();
+  }}
+
+  function clearAllChecks() {{
+    document.querySelectorAll('tr.ing-row').forEach(tr => {{
+      const k = tr.getAttribute('data-key');
+      const cb = tr.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = false;
+      tr.classList.remove('checked');
+      try {{ localStorage.removeItem(k); }} catch (e) {{}}
+    }});
+    document.querySelectorAll('.step-row').forEach(lbl => {{
+      const k = lbl.getAttribute('data-key');
+      const cb = lbl.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = false;
+      lbl.classList.remove('step-done');
+      try {{ localStorage.removeItem(k); }} catch (e) {{}}
+    }});
+  }}
+
+  (function initState() {{
+    try {{
+      if (localStorage.getItem('erp_vad_show_func') === '1') {{
+        toggleFunc();
+      }}
+      document.querySelectorAll('tr.ing-row').forEach(tr => {{
+        const k = tr.getAttribute('data-key');
+        if (localStorage.getItem(k) === '1') {{
+          const cb = tr.querySelector('input[type="checkbox"]');
+          if (cb) cb.checked = true;
+          tr.classList.add('checked');
+        }}
+      }});
+      document.querySelectorAll('.step-row').forEach(lbl => {{
+        const k = lbl.getAttribute('data-key');
+        if (localStorage.getItem(k) === '1') {{
+          const cb = lbl.querySelector('input[type="checkbox"]');
+          if (cb) cb.checked = true;
+          lbl.classList.add('step-done');
+        }}
+      }});
+    }} catch (e) {{}}
+    syncHeight();
+    if (typeof ResizeObserver !== 'undefined') {{
+      new ResizeObserver(syncHeight).observe(document.getElementById('labRoot'));
+    }}
+  }})();
+</script>
+</body>
+</html>"""
+
+    # Alto inicial estimado por si el iframe no permite resize directo
+    div_count = sum(1 for r in filas_cruce if r.get("type") == "divider")
+    ing_count = len(ings_solo)
+    est_height = min(1300, max(540, 265 + ing_count * 44 + div_count * 34 + len(sec_parts) * 75))
+    return html_doc, est_height
+
+
 def generar_vademecum_html(recipes):
     """Genera una versión HTML autocontenida del Vademécum para descargar y usar sin conexión en planta/celular."""
     data_json = json.dumps(recipes, ensure_ascii=False)
@@ -998,8 +1486,11 @@ def generar_vademecum_html(recipes):
   table {{ width:100%; border-collapse:collapse; margin-top:8px; }}
   th, td {{ border-bottom:1px solid var(--border); padding:8px 6px; text-align:left; font-size:0.9rem; }}
   th {{ color:var(--muted); font-size:0.78rem; text-transform:uppercase; }}
-  tr.done td {{ opacity:.45; text-decoration:line-through; }}
-  .div-row td {{ background:#241b1e; color:#f3b5bf; font-weight:600; font-size:0.82rem; }}
+  tr.done {{ background:#0d281a; }}
+  tr.done td {{ color:#6ee7b7 !important; text-decoration:line-through; opacity:.82; }}
+  .col-func {{ display:none; }}
+  table.show-func .col-func {{ display:table-cell; }}
+  .div-row td {{ background:#241b1e; color:#f3b5bf; font-weight:600; font-size:0.82rem; border-left:3px solid var(--red); }}
   .sec {{ margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }}
   .sec h3 {{ color:var(--gold); font-size:0.98rem; margin-bottom:6px; }}
   .sec p {{ font-size:0.88rem; line-height:1.45; margin-bottom:6px; color:#ddd; }}
@@ -1048,15 +1539,22 @@ function renderList() {{
 function sel(id) {{ curId = id; targetG = 1000; renderList(); renderDetail(); }}
 function setScale(g) {{ targetG = Math.max(10, Number(g)||1000); renderDetail(); }}
 function tog(k, tr) {{ const v = !localStorage.getItem(k); if(v) localStorage.setItem(k,'1'); else localStorage.removeItem(k); tr.classList.toggle('done', v); }}
+function togFunc() {{
+  const t = document.getElementById('tblFormula');
+  if (!t) return;
+  const s = t.classList.toggle('show-func');
+  localStorage.setItem('off_vad_func', s ? '1' : '0');
+}}
 function renderDetail() {{
   const r = RECIPES.find(x=>x.id===curId);
   if (!r) return;
   const base = Number(r.batch_size)||1000, f = targetG/base;
+  const showFunc = localStorage.getItem('off_vad_func') === '1';
   const rows = (r.formula||[]).map((it, i) => {{
-    if (it.type==='divider') return `<tr class="div-row"><td colspan="4">${{esc(it.name)}}</td></tr>`;
+    if (it.type==='divider') return `<tr class="div-row"><td colspan="5">${{esc(it.name)}}</td></tr>`;
     const k = `chk_${{r.id}}_${{i}}`; const done = !!localStorage.getItem(k);
     const qty = (it.grams||0)*f;
-    return `<tr class="${{done?'done':''}}" onclick="tog('${{k}}', this)"><td><input type="checkbox" ${{done?'checked':''}}> ${{esc(it.name)}}</td><td>${{esc(it.func||'-')}}</td><td style="text-align:right">${{(it.pct||0).toFixed(1)}}%</td><td style="text-align:right"><strong>${{qty.toFixed(qty<10?1:0)}} ${{esc(it.unit||'g')}}</strong></td></tr>`;
+    return `<tr class="${{done?'done':''}}" onclick="tog('${{k}}', this)"><td style="width:36px;text-align:center"><input type="checkbox" style="accent-color:#22c55e" ${{done?'checked':''}}></td><td><strong>${{esc(it.name)}}</strong></td><td style="text-align:right;white-space:nowrap"><strong>${{qty.toFixed(qty<10?1:0)}} ${{esc(it.unit||'g')}}</strong></td><td style="text-align:right;color:var(--muted)">${{(it.pct||0).toFixed(1)}}%</td><td class="col-func" style="color:var(--muted)">${{esc(it.func||'-')}}</td></tr>`;
   }}).join('');
   const secs = (r.sections||[]).map(s => {{
     const body = (s.content||[]).map(c => c.type==='p' ? `<p>${{esc(c.text)}}</p>` : `<table>${{(c.data||[]).map(row=>`<tr>${{row.map(td=>`<td>${{esc(td)}}</td>`).join('')}}</tr>`).join('')}}</table>`).join('');
@@ -1070,8 +1568,9 @@ function renderDetail() {{
       <span>Lote:</span>
       ${{[100,250,500,1000,2000,5000].map(g=>`<button class="${{targetG===g?'active':''}}" onclick="setScale(${{g}})">${{g>=1000?(g/1000)+' kg':g+' g'}}</button>`).join('')}}
       <input type="number" value="${{targetG}}" min="50" step="50" style="width:100px" onchange="setScale(this.value)"> g
+      <button onclick="togFunc()" style="margin-left:auto">👁️ Función</button>
     </div>
-    <table><thead><tr><th>Ingrediente</th><th>Función</th><th style="text-align:right">%</th><th style="text-align:right">Peso</th></tr></thead><tbody>${{rows}}</tbody></table>
+    <table id="tblFormula" class="${{showFunc?'show-func':''}}"><thead><tr><th style="text-align:center">✓</th><th>Producto / Ingrediente</th><th style="text-align:right">Cantidad</th><th style="text-align:right">%</th><th class="col-func">Función</th></tr></thead><tbody>${{rows}}</tbody></table>
     ${{secs}}`;
 }}
 renderList(); renderDetail();
