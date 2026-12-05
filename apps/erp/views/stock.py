@@ -4,7 +4,7 @@ import streamlit as st
 import pandas as pd
 import uuid
 from datetime import datetime
-from modules.data_manager import get_df, save_data, calcular_stock_actual
+from modules.data_manager import get_df, load_data, save_data, calcular_stock_actual
 from modules.conversions import get_conversion_factor, ajustar_unidad_para_display, UNIDADES_CONSUMO
 import re
 

@@ -559,11 +559,13 @@ def render_recetas_tab():
                 st.markdown(f"#### 📸 Galería & Documentos: {receta_a_editar}")
                 st.caption("Espacio exclusivo para fotos de etiquetas, procesos o notas de esta receta.")
                 
-                # Definir ruta de la carpeta para esta receta
-                if os.path.exists(r"I:\Mi unidad\RojoMalbec_App"):
+                # Definir ruta persistente (volumen Docker /app/data, Drive en Windows o data local)
+                if os.path.isdir("/app/data"):
+                    base_docs_path = os.path.join("/app/data", "receta_docs")
+                elif os.path.exists(r"I:\Mi unidad\RojoMalbec_App"):
                     base_docs_path = os.path.join(r"I:\Mi unidad\RojoMalbec_App", "receta_docs")
                 else:
-                    base_docs_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "receta_docs")
+                    base_docs_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "receta_docs")
                 recipe_docs_path = os.path.join(base_docs_path, str(int(rid)))
                 
                 if not os.path.exists(recipe_docs_path):

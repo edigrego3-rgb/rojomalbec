@@ -879,23 +879,6 @@ def prepare_inkjet_export(df_prod):
         
     return "\n".join(lines)
 
-@st.cache_data(ttl=300)
-def get_estadisticas_vendedor(vendedor_nombre):
-    stats = {
-        'Ganancia_Neta': 0.0,
-        'Total_Envases': 0,
-        'Categorias': {
-            'Sales': 0,
-            'Blends': 0,
-            'Tés': 0,
-            'Pimientas': 0,
-            'Otros': 0
-        }
-    }
-    if not vendedor_nombre:
-        return stats
-
-
 def append_data(key, df_new):
     if df_new.empty:
         return
@@ -919,7 +902,7 @@ def append_data(key, df_new):
     else:
         st.session_state[key] = df_new
         
-    # 2. Insertar al final en Google Sheets (Cero Riesgo de Pisado)
+    # 2. Insertar al final en Google Sheets con reintento ante 429 (Cero Riesgo de Pisado)
     gc = get_connection()
     if gc:
         ws = get_worksheet(gc, key)
@@ -930,6 +913,6 @@ def append_data(key, df_new):
                 df_to_upload = df_to_upload[official_cols]
                 
                 data_list = df_to_upload.values.tolist()
-                ws.append_rows(data_list, value_input_option='RAW')
+                ejecutar_con_reintento(lambda: ws.append_rows(data_list, value_input_option='RAW'))
             except Exception as e:
                 st.error(f"Error insertando fila en {key}: {e}")

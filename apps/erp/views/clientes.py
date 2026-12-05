@@ -2,7 +2,7 @@
 # views/clientes.py
 import streamlit as st
 import pandas as pd
-from modules.data_manager import get_df, save_data
+from modules.data_manager import get_df, load_data, save_data
 
 def render_clientes_tab():
     st.subheader("👥 Gestión Comercial (Compradores y Fuerza de Venta)")
@@ -25,7 +25,8 @@ def render_clientes_tab():
                 
                 if st.form_submit_button("Guardar Cliente"):
                     if c_nom:
-                        max_id = df_c["Id"].max() if not df_c.empty else 0
+                        df_c_fresh = load_data("clientes")
+                        max_id = df_c_fresh["Id"].max() if not df_c_fresh.empty else 0
                         new_id = max_id + 1 if max_id > 0 else 1
                         
                         new_cliente = {
@@ -37,7 +38,7 @@ def render_clientes_tab():
                             "Telefono": c_tel
                         }
                         
-                        new_df = pd.concat([df_c, pd.DataFrame([new_cliente])], ignore_index=True)
+                        new_df = pd.concat([df_c_fresh, pd.DataFrame([new_cliente])], ignore_index=True)
                         save_data("clientes", new_df)
                         st.success(f"Cliente '{c_nom}' guardado.")
                         st.rerun()
@@ -91,7 +92,8 @@ def render_clientes_tab():
                                 "Clave": v_clave if 'v_clave' in locals() else "",
                                 "Activo": True
                             }
-                            new_df_v = pd.concat([df_v, pd.DataFrame([new_v])], ignore_index=True) if not df_v.empty else pd.DataFrame([new_v])
+                            df_v_fresh = load_data("vendedores")
+                            new_df_v = pd.concat([df_v_fresh, pd.DataFrame([new_v])], ignore_index=True) if not df_v_fresh.empty else pd.DataFrame([new_v])
                             save_data("vendedores", new_df_v)
                             st.success(f"Vendedor '{v_nom}' guardado.")
                             st.rerun()

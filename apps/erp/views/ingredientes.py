@@ -2,7 +2,7 @@
 # views/ingredientes.py
 import streamlit as st
 import pandas as pd
-from modules.data_manager import get_df, save_data
+from modules.data_manager import get_df, load_data, save_data
 from modules.conversions import UNIDADES_BASE
 
 # Categorías disponibles
@@ -27,15 +27,16 @@ def render_ingredientes_tab():
             n_costo = st.number_input(f"Costo por 1 unidad base (REFERENCIA)", min_value=0.0) 
             
             if st.form_submit_button("Crear Material"):
-                if n_nom and n_nom not in df_i["Nombre"].values:
-                    max_id = df_i["Id"].max() if not df_i.empty and df_i["Id"].dtype != object else 0
+                df_i_fresh = load_data("ingredientes")
+                if n_nom and n_nom not in df_i_fresh["Nombre"].values:
+                    max_id = df_i_fresh["Id"].max() if not df_i_fresh.empty and df_i_fresh["Id"].dtype != object else 0
                     new_id = max_id + 1 if max_id > 0 else 1
                     
                     new = {"Id": float(new_id), "Nombre": n_nom, "Unidad_Base": n_uni, "Categoria": n_cat, "Costo": n_costo}
                     
                     new_df = pd.DataFrame([new])
                     
-                    save_data("ingredientes", pd.concat([df_i, new_df], ignore_index=True))
+                    save_data("ingredientes", pd.concat([df_i_fresh, new_df], ignore_index=True))
                     st.success("Ingrediente creado.")
                     st.rerun()
                 elif n_nom:

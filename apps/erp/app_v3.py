@@ -30,15 +30,19 @@ def check_authentication():
         return True
 
     admin_cfg = st.secrets.get("admin_credentials", {})
-    valid_user = admin_cfg.get("username", "eduardo")
-    valid_pass = admin_cfg.get("password", "RojoMalbec2026!Seguro")
+    valid_user = str(admin_cfg.get("username", "eduardo")).strip()
+    valid_pass = str(admin_cfg.get("password", "")).strip()
 
     col_izq, col_centro, col_der = st.columns([1, 1.2, 1])
     with col_centro:
         st.markdown("<div style='text-align: center; margin-top: 40px;'>", unsafe_allow_html=True)
         st.markdown("<h2>🌶️ Rojo Malbec ERP</h2>", unsafe_allow_html=True)
-        st.markdown("<p style='color: #666;'>Acceso Restringido y Seguro</p>", unsafe_allow_html=True)
+        st.markdown("<p style='color: #a1a1aa;'>Acceso Restringido y Seguro</p>", unsafe_allow_html=True)
         st.markdown("</div>", unsafe_allow_html=True)
+
+        if not valid_pass:
+            st.error("Acceso deshabilitado: falta configurar [admin_credentials] en secrets.toml.")
+            return False
 
         with st.form("login_form", clear_on_submit=False):
             u_input = st.text_input("Usuario", placeholder="Ingresá tu usuario")
