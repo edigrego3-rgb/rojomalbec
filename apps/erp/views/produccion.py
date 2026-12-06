@@ -64,6 +64,16 @@ from modules.vademecum import (
 
 
 
+def _fmt_cant_unidad(valor, unidad="g"):
+    """Formatea cantidades en g/ml/unidades sin ceros decimales innecesarios."""
+    v = float(valor or 0.0)
+    u = str(unidad or "g").strip()
+    if abs(v - round(v)) < 0.005:
+        return f"{int(round(v)):,} {u}".replace(",", ".")
+    s = f"{v:,.2f}".rstrip("0").rstrip(".")
+    return f"{s} {u}"
+
+
 def render_produccion_tab():
     tab_lote, tab_vademecum = st.tabs([
         "🛒 Armar Lote y Descontar Stock",
@@ -453,9 +463,11 @@ def _render_armar_lote():
                         cantidad_necesaria = datos["Cantidad_BASE_SUMA"]
                         if cantidad_necesaria > stock_disponible:
                             faltante = cantidad_necesaria - stock_disponible
-                            unidad = datos.get("Unidad", "g")
+                            unidad = unidad_base_map.get(ing, datos.get("Unidad", "g"))
                             ingredientes_faltantes.append(
-                                f"- **{ing}**: Necesitás {cantidad_necesaria:,.3f}, tenés {stock_disponible:,.3f} (faltan {faltante:,.3f})"
+                                f"- **{ing}**: Necesitás {_fmt_cant_unidad(cantidad_necesaria, unidad)}, "
+                                f"tenés {_fmt_cant_unidad(stock_disponible, unidad)} "
+                                f"(faltan {_fmt_cant_unidad(faltante, unidad)})"
                             )
                     
                     if ingredientes_faltantes:
@@ -522,7 +534,7 @@ def _render_armar_lote():
                                     "UUID": str(uuid.uuid4()),
                                     "Ingrediente": ing,
                                     "Cantidad": -cant_base,
-                                    "Unidad_Base": unidad_base_map.get(ing, "kg"),
+                                    "Unidad_Base": unidad_base_map.get(ing, "g"),
                                     "Tipo_Movimiento": "SALIDA",
                                     "Costo_Real": cpp_map.get(ing, 0.0),
                                     "Lote_Proveedor": lote_p,

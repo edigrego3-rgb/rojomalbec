@@ -129,7 +129,7 @@ def parse_raw_values_to_df(raw_data, key):
             series = df[col].copy()
             if dtype in [float, int]:
                 series = series.astype(str).str.replace(',', '.', regex=False).str.strip()
-                df_final[col] = pd.to_numeric(series, errors='coerce').fillna(0.0).astype(float).round(2)
+                df_final[col] = pd.to_numeric(series, errors='coerce').fillna(0.0).astype(float).round(4)
             else:
                 df_final[col] = series.fillna("").astype(str).str.strip()
         else:

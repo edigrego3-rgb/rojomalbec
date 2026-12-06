@@ -1035,7 +1035,7 @@ def render_ventas_tab():
             col_i1.metric("🏷️ Costo/kg", f"${costo_unitario_lote:,.2f}")
             col_i2.metric("📊 Stock Disponible", f"{stock_disponible_kg:.3f} kg")
             if cantidad_envases_lote > 0:
-                env_disp = int((stock_disponible_kg * 1000) / gramaje_envase) if gramaje_envase > 0 else 0
+                env_disp = int(((stock_disponible_kg * 1000.0) + 1e-6) / gramaje_envase) if gramaje_envase > 0 else 0
                 col_i3.metric("🎁 Envases Disponibles", f"{env_disp} ({gramaje_envase}g)")
             else:
                 col_i3.metric("🎁 Envases", "Sin fraccionar")

@@ -195,9 +195,14 @@ def render_stock_tab():
             
             st.info(f"""
             **Detalle de Almacenamiento (Preview):**
-            - Cantidad que ingresa a Stock (Unidad Base): **{q_cant_base:,.3f} {ing_base_unit.upper()}**
-            - Costo unitario real (CPP por **{ing_base_unit.upper()}**): **$ {costo_real_unitario:.4f}**
+            - Cantidad que ingresa a Stock (Unidad Base): **{q_cant_base:g} {ing_base_unit}**
+            - Costo unitario real (CPP por **{ing_base_unit}**): **$ {costo_real_unitario:.4f}**
             """)
+            if re.fullmatch(r"\d+\.\d{3}", str(q_cant_compra_str or "").strip()):
+                st.caption(
+                    f"⚠️ Escribiste `{q_cant_compra_str.strip()}` con punto y se interpreta como decimal (**{q_cant_compra:g} {q_unidad_compra}**). "
+                    "Si querés cargar miles sin decimales, escribilo sin punto (ej. `2250`)."
+                )
             
             st.markdown("---")
 
