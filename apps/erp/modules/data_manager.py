@@ -671,6 +671,222 @@ def calcular_stock_por_lote(df_stock_log, df_ingredientes):
     cols_ok = ['Ingrediente', 'Unidad_Base', 'Cantidad_Stock', 'Precio_Unitario', 'Valor_Total', 'Lote_Factura', 'Fecha_Vencimiento', 'Fecha_Movimiento']
     return df_res[cols_ok].sort_values(['Ingrediente', 'Fecha_Vencimiento'])
 
+
+_PROVEEDORES_VACIOS = {"", "nan", "none", "null", "n/a", "na", "-"}
+
+
+def _limpiar_proveedor(valor):
+    """Devuelve el nombre de proveedor limpio o cadena vacía si no es válido."""
+    if valor is None:
+        return ""
+    txt = str(valor).strip()
+    if txt.lower() in _PROVEEDORES_VACIOS:
+        return ""
+    return txt
+
+
+def _normalizar_id_receta(val):
+    """Normaliza IDs numéricos/texto (ej. 13 y 13.0) para cruzar recetas sin descalces."""
+    if val is None:
+        return ""
+    txt = str(val).strip()
+    if not txt or txt.lower() in {"nan", "none"}:
+        return ""
+    try:
+        f = float(txt.replace(",", "."))
+        if f.is_integer():
+            return str(int(f))
+        return f"{f:.4f}".rstrip("0").rstrip(".")
+    except (TypeError, ValueError):
+        return txt
+
+
+def _resolver_proveedores_ingredientes(df_stock_log, df_ingredientes):
+    """Construye un mapa {clave_ingrediente: proveedor} usando maestro y respaldo en compras."""
+    mapa = {}
+    if df_ingredientes is not None and not df_ingredientes.empty:
+        for _, row in df_ingredientes.iterrows():
+            clave = normalizar_nombre_clave(row.get("Nombre", ""))
+            prov = _limpiar_proveedor(row.get("Ultimo_Proveedor", ""))
+            if clave and prov:
+                mapa[clave] = prov
+
+    if (
+        df_stock_log is not None
+        and not df_stock_log.empty
+        and "Ingrediente" in df_stock_log.columns
+        and "Proveedor" in df_stock_log.columns
+    ):
+        df_ent = df_stock_log.copy()
+        if "Tipo_Movimiento" in df_ent.columns:
+            df_ent = df_ent[df_ent["Tipo_Movimiento"].astype(str).str.upper().str.strip() == "ENTRADA"]
+        if "Fecha_Movimiento" in df_ent.columns:
+            df_ent = df_ent.sort_values("Fecha_Movimiento", ascending=False)
+        for _, row in df_ent.iterrows():
+            clave = normalizar_nombre_clave(row.get("Ingrediente", ""))
+            if not clave or clave in mapa:
+                continue
+            prov = _limpiar_proveedor(row.get("Proveedor", ""))
+            if prov:
+                mapa[clave] = prov
+
+    return mapa
+
+
+def _mapa_recetas_activas_por_ingrediente(df_recetas, df_recetas_det):
+    """Mapea cada ingrediente (clave normalizada) hacia la lista de recetas activas donde interviene."""
+    if df_recetas is None or df_recetas.empty or df_recetas_det is None or df_recetas_det.empty:
+        return {}, False
+
+    activas_por_id = {}
+    for _, row in df_recetas.iterrows():
+        if es_receta_archivada(row.get("Archivada", "")):
+            continue
+        rid = _normalizar_id_receta(row.get("Id", ""))
+        nombre = str(row.get("Nombre", "")).strip()
+        if rid and nombre:
+            activas_por_id[rid] = nombre
+
+    uso_por_ing = {}
+    for _, det in df_recetas_det.iterrows():
+        rid = _normalizar_id_receta(det.get("Id_Receta", ""))
+        rec_nombre = activas_por_id.get(rid)
+        if not rec_nombre:
+            continue
+        clave_ing = normalizar_nombre_clave(det.get("Ingrediente", ""))
+        if not clave_ing:
+            continue
+        uso_por_ing.setdefault(clave_ing, set()).add(rec_nombre)
+
+    return {k: sorted(v) for k, v in uso_por_ing.items()}, True
+
+
+def calcular_lista_reposicion(
+    df_stock_log,
+    df_ingredientes,
+    df_recetas=None,
+    df_recetas_det=None,
+    tope_peso_vol=300.0,
+    tope_unidades=50.0,
+    solo_recetas_activas=True,
+    incluir_sin_stock=True,
+):
+    """Devuelve ingredientes cuyo stock actual está por debajo del tope configurado, listos para compra."""
+    cols = [
+        "Proveedor",
+        "Estado",
+        "Ingrediente",
+        "Stock_Actual",
+        "Unidad",
+        "Tope_Minimo",
+        "Faltante_Tope",
+        "Costo_Unitario",
+        "Costo_Comercial",
+        "Unidad_Comercial",
+        "Usa_En_Recetas_Activas",
+        "Recetas_Activas",
+        "Prioridad_Orden",
+    ]
+    if df_ingredientes is None or df_ingredientes.empty:
+        return pd.DataFrame(columns=cols)
+
+    df_sl_safe = df_stock_log if df_stock_log is not None else pd.DataFrame(columns=FILES["stock_log"]["cols"].keys())
+    df_stock = calcular_stock_actual(df_sl_safe, df_ingredientes)
+    if df_stock.empty:
+        return pd.DataFrame(columns=cols)
+
+    mapa_prov = _resolver_proveedores_ingredientes(df_sl_safe, df_ingredientes)
+    mapa_recetas, tiene_recetas = _mapa_recetas_activas_por_ingrediente(df_recetas, df_recetas_det)
+
+    peso_units = {"g", "gr", "grs", "gramo", "gramos", "kg", "kgs", "kilo", "kilos"}
+    vol_units = {"ml", "cc", "cm3", "mls", "lt", "lts", "litro", "litros"}
+
+    filas = []
+    for _, row in df_stock.iterrows():
+        ing = str(row.get("Ingrediente", "")).strip()
+        if not ing:
+            continue
+        clave = normalizar_nombre_clave(ing)
+        unidad_raw = str(row.get("Unidad_Base", "")).strip().lower()
+        stock_raw = float(row.get("Stock_Actual", 0.0) or 0.0)
+        costo_base = float(row.get("Costo_Ponderado", 0.0) or 0.0)
+
+        if unidad_raw in peso_units:
+            unidad_comp = "g"
+            stock_comp = convertir_a_base(stock_raw, "kg" if unidad_raw.startswith("k") else "g")
+            tope = float(tope_peso_vol)
+            u_comm = "kg"
+            c_comm = costo_base / 1000.0 if unidad_raw.startswith("k") else costo_base * 1000.0
+        elif unidad_raw in vol_units:
+            unidad_comp = "ml"
+            stock_comp = convertir_a_base(stock_raw, "lt" if unidad_raw.startswith("l") else "ml")
+            tope = float(tope_peso_vol)
+            u_comm = "lt"
+            c_comm = costo_base / 1000.0 if unidad_raw.startswith("l") else costo_base * 1000.0
+        else:
+            unidad_comp = "unidades"
+            stock_comp = stock_raw
+            tope = float(tope_unidades)
+            u_comm = "u"
+            c_comm = costo_base
+
+        stock_comp = round(stock_comp, 3)
+        if stock_comp >= tope:
+            continue
+
+        es_sin_stock = stock_comp <= 0
+        if es_sin_stock and not incluir_sin_stock:
+            continue
+
+        recetas_uso = mapa_recetas.get(clave, [])
+        usa_activas = bool(recetas_uso)
+        if solo_recetas_activas and tiene_recetas and not usa_activas:
+            continue
+
+        prov = mapa_prov.get(clave) or "Sin proveedor asignado"
+        estado = "🔴 Sin stock / Negativo" if es_sin_stock else "🟡 Stock bajo"
+
+        filas.append({
+            "Proveedor": prov,
+            "Estado": estado,
+            "Ingrediente": ing,
+            "Stock_Actual": stock_comp,
+            "Unidad": unidad_comp,
+            "Tope_Minimo": round(tope, 1),
+            "Faltante_Tope": round(max(0.0, tope - stock_comp), 2),
+            "Costo_Unitario": round(costo_base, 4),
+            "Costo_Comercial": round(c_comm, 2),
+            "Unidad_Comercial": u_comm,
+            "Usa_En_Recetas_Activas": usa_activas,
+            "Recetas_Activas": ", ".join(recetas_uso) if recetas_uso else "Sin receta activa",
+            "Prioridad_Orden": 0 if es_sin_stock else 1,
+            "_es_sin_prov": 1 if prov == "Sin proveedor asignado" else 0,
+        })
+
+    if not filas:
+        return pd.DataFrame(columns=cols)
+
+    df_out = pd.DataFrame(filas).sort_values(
+        by=["_es_sin_prov", "Proveedor", "Prioridad_Orden", "Stock_Actual", "Ingrediente"],
+        ascending=[True, True, True, True, True],
+    )
+    return df_out[cols].reset_index(drop=True)
+
+
+def generar_mensaje_pedido_proveedor(proveedor, ingredientes):
+    """Genera texto limpio listo para copiar y enviar por WhatsApp al proveedor."""
+    items = [str(i).strip() for i in ingredientes if str(i).strip()]
+    if not items:
+        return ""
+    if proveedor == "Produccion Propia":
+        encabezado = "Lista de reposición / producción propia (Rojo Malbec):"
+    elif proveedor == "Sin proveedor asignado":
+        encabezado = "Ingredientes pendientes de asignar proveedor y reponer:"
+    else:
+        encabezado = f"Hola {proveedor}, ¿cómo estás? Te paso pedido de reposición para Rojo Malbec:"
+    cuerpo = "\n".join(f"- {nom}" for nom in items)
+    return f"{encabezado}\n{cuerpo}"
+
 def calculate_recipe_cost_per_kg(rid, df_r, df_rd, df_i, cpp_map_input):
     """Calcula el costo por kg de una receta específica usando un mapa de CPP (real o simulado)."""
     

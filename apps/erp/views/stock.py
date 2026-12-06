@@ -1,10 +1,18 @@
 
 # views/stock.py
+import io
 import streamlit as st
 import pandas as pd
 import uuid
 from datetime import datetime
-from modules.data_manager import get_df, load_data, save_data, calcular_stock_actual
+from modules.data_manager import (
+    get_df,
+    load_data,
+    save_data,
+    calcular_stock_actual,
+    calcular_lista_reposicion,
+    generar_mensaje_pedido_proveedor,
+)
 from modules.conversions import get_conversion_factor, ajustar_unidad_para_display, UNIDADES_CONSUMO
 import re
 
@@ -49,17 +57,224 @@ def parse_input_number(s):
         return 0.0
 
 
+def _generar_excel_lista_compras(df_rep):
+    """Genera un Excel en memoria con el detalle por ítem y un resumen por proveedor."""
+    df_export = df_rep[[
+        "Proveedor", "Estado", "Ingrediente", "Stock_Actual", "Unidad",
+        "Tope_Minimo", "Faltante_Tope", "Recetas_Activas", "Costo_Comercial", "Unidad_Comercial"
+    ]].copy()
+    df_export.columns = [
+        "Proveedor", "Estado", "Ingrediente", "Stock Actual", "Unidad",
+        "Tope Mínimo", "Faltante hasta Tope", "Recetas Activas", "Costo Ref. ($)", "Unidad Costo"
+    ]
+    df_resumen = (
+        df_rep.groupby("Proveedor", as_index=False)
+        .agg(
+            Items=("Ingrediente", "count"),
+            Sin_Stock=("Prioridad_Orden", lambda s: int((s == 0).sum())),
+            Stock_Bajo=("Prioridad_Orden", lambda s: int((s == 1).sum())),
+        )
+        .sort_values(["Items", "Proveedor"], ascending=[False, True])
+    )
+    df_resumen.columns = ["Proveedor", "Total Ítems", "Sin Stock / Negativo", "Stock Bajo"]
+
+    output = io.BytesIO()
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        df_export.to_excel(writer, index=False, sheet_name="Pedido por Proveedor")
+        df_resumen.to_excel(writer, index=False, sheet_name="Resumen Proveedores")
+    return output.getvalue()
+
+
+def _render_alerta_reposicion_rapida(df_sl, df_i, df_r, df_rd):
+    """Muestra resumen rápido de ingredientes de recetas activas por debajo del tope."""
+    st.markdown("### 🛒 Alertas de Stock Bajo (< 300 g / < 50 u)")
+    df_rep = calcular_lista_reposicion(
+        df_sl, df_i, df_r, df_rd,
+        tope_peso_vol=300.0,
+        tope_unidades=50.0,
+        solo_recetas_activas=True,
+        incluir_sin_stock=True,
+    )
+    if df_rep.empty:
+        st.success("✅ Todas las materias primas de recetas activas superan el tope.")
+        return
+
+    n_rojos = int((df_rep["Prioridad_Orden"] == 0).sum())
+    n_bajos = int((df_rep["Prioridad_Orden"] == 1).sum())
+    st.warning(
+        f"📦 **{len(df_rep)} ingrediente(s) activos** por debajo del tope "
+        f"(🔴 {n_rojos} en `0`/negativo · 🟡 {n_bajos} bajos)."
+    )
+    with st.expander("Ver detalle rápido (solo recetas activas)", expanded=False):
+        for _, row in df_rep.iterrows():
+            ico = "🔴" if row["Prioridad_Orden"] == 0 else "🟡"
+            st.markdown(
+                f"{ico} **{row['Ingrediente']}**: `{row['Stock_Actual']:.2f} {row['Unidad']}` "
+                f"— Prov: *{row['Proveedor']}*"
+            )
+    st.caption("👉 Para filtrar por proveedor, ajustar el tope, copiar el pedido para WhatsApp o descargar Excel, usá la pestaña **🛒 Lista de Compras**.")
+
+
+def _render_lista_compras_tab(df_sl, df_i, df_r, df_rd):
+    """Renderiza la pestaña operativa de Lista de Compras agrupada por proveedor."""
+    st.markdown("### 🛒 Lista de Compras y Reposición a Proveedores")
+    st.caption(
+        "Detecta automáticamente materias primas e insumos por debajo del tope configurado "
+        "y los agrupa según su último proveedor para armar pedidos rápidos."
+    )
+
+    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.3, 1.3])
+    tope_peso_vol = c1.number_input(
+        "Tope peso / líquido (g o ml)",
+        min_value=0,
+        value=300,
+        step=50,
+        key="lc_tope_peso_vol",
+        help="Marca todos los ingredientes medidos en gramos o mililitros con stock menor a este valor.",
+    )
+    tope_unidades = c2.number_input(
+        "Tope envases / etiquetas (unidades)",
+        min_value=0,
+        value=50,
+        step=10,
+        key="lc_tope_unidades",
+        help="Marca insumos contados por unidad (cajas, etiquetas, cintas) con stock menor a este valor.",
+    )
+    solo_activas = c3.checkbox(
+        "Solo recetas activas",
+        value=True,
+        key="lc_solo_recetas_activas",
+        help="Oculta materias primas viejas o de recetas archivadas que hoy no producís.",
+    )
+    incluir_sin_stock = c4.checkbox(
+        "Incluir stock en 0 o negativo",
+        value=True,
+        key="lc_incluir_sin_stock",
+        help="Incluye los ítems agotados o con faltante contable además de los que tienen stock bajo.",
+    )
+
+    df_rep = calcular_lista_reposicion(
+        df_sl,
+        df_i,
+        df_r,
+        df_rd,
+        tope_peso_vol=float(tope_peso_vol),
+        tope_unidades=float(tope_unidades),
+        solo_recetas_activas=solo_activas,
+        incluir_sin_stock=incluir_sin_stock,
+    )
+
+    if df_rep.empty:
+        st.success("✅ No hay ingredientes por debajo de los topes elegidos con los filtros actuales.")
+        return
+
+    proveedores_disp = df_rep["Proveedor"].drop_duplicates().tolist()
+    f1, f2 = st.columns([2, 1])
+    prov_sel = f1.selectbox(
+        "Filtrar por Proveedor",
+        ["Todos los proveedores"] + proveedores_disp,
+        key="lc_filtro_proveedor",
+    )
+    estado_sel = f2.selectbox(
+        "Filtrar por Estado",
+        ["Todos", "🔴 Sin stock / Negativo", "🟡 Stock bajo"],
+        key="lc_filtro_estado",
+    )
+
+    df_view = df_rep.copy()
+    if prov_sel != "Todos los proveedores":
+        df_view = df_view[df_view["Proveedor"] == prov_sel]
+    if estado_sel != "Todos":
+        df_view = df_view[df_view["Estado"] == estado_sel]
+
+    if df_view.empty:
+        st.info("No hay ítems que coincidan con ese proveedor/estado.")
+        return
+
+    m1, m2, m3, m4 = st.columns(4)
+    n_total = len(df_view)
+    n_sin = int((df_view["Prioridad_Orden"] == 0).sum())
+    n_bajo = int((df_view["Prioridad_Orden"] == 1).sum())
+    n_prov = df_view["Proveedor"].nunique()
+    m1.metric("Ítems a reponer", n_total)
+    m2.metric("🔴 En 0 / Negativo", n_sin)
+    m3.metric("🟡 Debajo del tope", n_bajo)
+    m4.metric("Proveedores", n_prov)
+
+    st.divider()
+
+    # Vista agrupada por proveedor con texto copiable para WhatsApp
+    provs_ordenados = df_view["Proveedor"].drop_duplicates().tolist()
+    for idx_p, prov in enumerate(provs_ordenados):
+        sub = df_view[df_view["Proveedor"] == prov].copy()
+        sub_sin = int((sub["Prioridad_Orden"] == 0).sum())
+        sub_bajo = int((sub["Prioridad_Orden"] == 1).sum())
+        etiqueta = f"🚚 {prov} — {len(sub)} ítem(s) (🔴 {sub_sin} en falta · 🟡 {sub_bajo} bajos)"
+        expandir = prov_sel != "Todos los proveedores" or idx_p < 3
+
+        with st.expander(etiqueta, expanded=expandir):
+            sub["Costo Ref."] = sub.apply(
+                lambda r: f"$ {r['Costo_Comercial']:,.2f} / {r['Unidad_Comercial']}",
+                axis=1,
+            )
+            st.dataframe(
+                sub[[
+                    "Estado", "Ingrediente", "Stock_Actual", "Unidad",
+                    "Tope_Minimo", "Faltante_Tope", "Recetas_Activas", "Costo Ref."
+                ]],
+                hide_index=True,
+                use_container_width=True,
+                column_config={
+                    "Stock_Actual": st.column_config.NumberColumn("Stock Actual", format="%.2f"),
+                    "Tope_Minimo": st.column_config.NumberColumn("Tope", format="%.0f"),
+                    "Faltante_Tope": st.column_config.NumberColumn(
+                        "Falta p/ Tope",
+                        format="%.2f",
+                        help="Cantidad mínima necesaria para volver a alcanzar el tope fijado.",
+                    ),
+                    "Recetas_Activas": st.column_config.TextColumn("Usado en recetas activas"),
+                },
+            )
+            msg_wsp = generar_mensaje_pedido_proveedor(prov, sub["Ingrediente"].tolist())
+            st.caption("📱 Texto listo para copiar (ícono arriba a la derecha) y completar cantidades en WhatsApp:")
+            st.code(msg_wsp, language=None)
+
+    st.divider()
+    fecha_hoy = datetime.now().strftime("%Y%m%d")
+    try:
+        excel_bytes = _generar_excel_lista_compras(df_view)
+        st.download_button(
+            label="📥 DESCARGAR LISTA DE COMPRAS (EXCEL)",
+            data=excel_bytes,
+            file_name=f"Lista_Compras_RojoMalbec_{fecha_hoy}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
+    except Exception:
+        csv_bytes = df_view.to_csv(index=False).encode("utf-8-sig")
+        st.download_button(
+            label="📥 DESCARGAR LISTA DE COMPRAS (CSV)",
+            data=csv_bytes,
+            file_name=f"Lista_Compras_RojoMalbec_{fecha_hoy}.csv",
+            mime="text/csv",
+            use_container_width=True,
+        )
+
+
 def render_stock_tab():
     st.subheader("📦 Gestión de Stock, Entradas (Compras) y Proveedores")
 
     df_i = get_df("ingredientes")
     df_p = get_df("proveedores")
     df_sl = get_df("stock_log")
+    df_r = st.session_state.get("recetas", pd.DataFrame())
+    df_rd = st.session_state.get("recetas_det", pd.DataFrame())
     
-    tab_p, tab_e, tab_s, tab_h, tab_log = st.tabs([
+    tab_p, tab_e, tab_s, tab_c, tab_h, tab_log = st.tabs([
         "👥 Proveedores", 
         "🚚 Registrar Compra (ENTRADA)", 
         "📊 Reporte de Stock", 
+        "🛒 Lista de Compras",
         "📜 Historial por Proveedor",
         "🕒 Log de Movimientos"
     ])
@@ -308,36 +523,41 @@ def render_stock_tab():
         df_sl = get_df("stock_log")
         df_i = get_df("ingredientes")
         
-        # --- ALERTAS DE VENCIMIENTO ---
-        st.markdown("### ⚠️ Alertas de Vencimiento Próximo")
+        # --- ALERTAS DE VENCIMIENTO Y STOCK FALTANTE LADO A LADO ---
         from modules.data_manager import calcular_stock_por_lote
         df_lotes_stock = calcular_stock_por_lote(df_sl, df_i)
-        
-        if not df_lotes_stock.empty and 'Fecha_Vencimiento' in df_lotes_stock.columns:
-            # Convertir a datetime
-            df_lotes_stock['Fecha_Vencimiento_dt'] = pd.to_datetime(df_lotes_stock['Fecha_Vencimiento'], errors='coerce')
-            
-            # Filtrar próximos a vencer (< 15 días)
-            hoy = pd.Timestamp.now()
-            limite = hoy + pd.Timedelta(days=15)
-            
-            proximos_vencer = df_lotes_stock[
-                (df_lotes_stock['Fecha_Vencimiento_dt'].notna()) & 
-                (df_lotes_stock['Fecha_Vencimiento_dt'] <= limite) &
-                (df_lotes_stock['Cantidad_Stock'] > 0)
-            ].copy()
-            
-            if not proximos_vencer.empty:
-                st.error(f"⚠️ **{len(proximos_vencer)} ingrediente(s) próximos a vencer en los próximos 15 días:**")
-                for _, row in proximos_vencer.iterrows():
-                    dias_restantes = (row['Fecha_Vencimiento_dt'] - hoy).days
-                    emoji = "🔴" if dias_restantes <= 0 else "🟡" if dias_restantes <= 7 else "🟠"
-                    venc_str = row['Fecha_Vencimiento_dt'].strftime('%d/%m/%Y') if pd.notna(row['Fecha_Vencimiento_dt']) else 'N/A'
-                    st.markdown(f"{emoji} **{row['Ingrediente']}**: {row['Cantidad_Stock']:.2f} {row.get('Unidad_Base', '')} - Vence: {venc_str} ({dias_restantes} días)")
+
+        col_vto, col_rep = st.columns(2)
+        with col_vto:
+            st.markdown("### ⚠️ Alertas de Vencimiento Próximo")
+            if not df_lotes_stock.empty and 'Fecha_Vencimiento' in df_lotes_stock.columns:
+                # Convertir a datetime
+                df_lotes_stock['Fecha_Vencimiento_dt'] = pd.to_datetime(df_lotes_stock['Fecha_Vencimiento'], errors='coerce')
+                
+                # Filtrar próximos a vencer (< 15 días)
+                hoy = pd.Timestamp.now()
+                limite = hoy + pd.Timedelta(days=15)
+                
+                proximos_vencer = df_lotes_stock[
+                    (df_lotes_stock['Fecha_Vencimiento_dt'].notna()) & 
+                    (df_lotes_stock['Fecha_Vencimiento_dt'] <= limite) &
+                    (df_lotes_stock['Cantidad_Stock'] > 0)
+                ].copy()
+                
+                if not proximos_vencer.empty:
+                    st.error(f"⚠️ **{len(proximos_vencer)} ingrediente(s) próximos a vencer en los próximos 15 días:**")
+                    for _, row in proximos_vencer.iterrows():
+                        dias_restantes = (row['Fecha_Vencimiento_dt'] - hoy).days
+                        emoji = "🔴" if dias_restantes <= 0 else "🟡" if dias_restantes <= 7 else "🟠"
+                        venc_str = row['Fecha_Vencimiento_dt'].strftime('%d/%m/%Y') if pd.notna(row['Fecha_Vencimiento_dt']) else 'N/A'
+                        st.markdown(f"{emoji} **{row['Ingrediente']}**: {row['Cantidad_Stock']:.2f} {row.get('Unidad_Base', '')} - Vence: {venc_str} ({dias_restantes} días)")
+                else:
+                    st.success("✅ No hay ingredientes próximos a vencer")
             else:
-                st.success("✅ No hay ingredientes próximos a vencer")
-        else:
-            st.info("No hay datos de vencimiento registrados.")
+                st.info("No hay datos de vencimiento registrados.")
+
+        with col_rep:
+            _render_alerta_reposicion_rapida(df_sl, df_i, df_r, df_rd)
         
         st.divider()
         
@@ -609,6 +829,10 @@ def render_stock_tab():
                     )
                 else:
                     st.warning("No hay stock remanente para generar el reporte.")
+
+    # 4.3b. Lista de Compras y Reposición a Proveedores
+    with tab_c:
+        _render_lista_compras_tab(df_sl, df_i, df_r, df_rd)
 
     # 4.4. Historial por Proveedor
     with tab_h:
